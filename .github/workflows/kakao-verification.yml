@@ -6,13 +6,17 @@ on:
 permissions:
   contents: read
 jobs:
-  environments:
+  kakao:
+    environment: 2026_12_environments
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Find GitHub Actions environments
-        run: |
-          gh api --paginate "/repos/$GITHUB_REPOSITORY/environments" \
-            --jq '.environments[] | {name, protection_rules: [.protection_rules[].type]}'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run smoke -- --kakao
         env:
-          GH_TOKEN: ${{ github.token }}
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
