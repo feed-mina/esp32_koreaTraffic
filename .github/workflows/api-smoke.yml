@@ -1,0 +1,25 @@
+name: API 키 점검
+# 저장소에 넣어 둔 네 개의 키가 실제로 통하는지 확인한다.
+# Actions 탭 → "API 키 점검" → Run workflow → 키를 넣어 둔 환경(Environment) 이름을 적고 실행.
+# 키·주소·응답 값은 로그에 적지 않는다. 통과/실패와 응답의 필드 이름만 남는다.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "키를 넣어 둔 Environment 이름 (Settings → Environments 에 보이는 이름)"
+        required: true
+        type: string
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm run smoke
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          SEOUL_ARR_INFO_BY: ${{ secrets.SEOUL_ARR_INFO_BY }}
+          GYEONGGI_ARR_INFO_BY: ${{ secrets.GYEONGGI_ARR_INFO_BY }}
+          REAL_TIME_STATION_ARRIVAL: ${{ secrets.REAL_TIME_STATION_ARRIVAL }}

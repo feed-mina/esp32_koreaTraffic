@@ -1,0 +1,14 @@
+{
+  "name": "esp32-korea-traffic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "버스·지하철 도착 시간 키링 프로토타입 (휴대폰 웹 + 서버 + ESP32 키링)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "build:demo": "node scripts/build-demo.mjs"
+  }
+}
