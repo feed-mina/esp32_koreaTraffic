@@ -25,7 +25,7 @@ npm start
 ## 키가 통하는지 확인
 
 - PC에서 카카오만 점검: `.env` 를 채운 뒤 `npm run smoke -- --kakao`
-- 깃허브에서: Actions → **API 키 점검** → Run workflow → 키를 넣어 둔 Environment 이름 입력
+- 깃허브에서: Actions → **API 키 점검** → Run workflow → 키를 넣어 둔 Environment 이름을 입력하고 `kakao` 선택
 
 키와 응답 원문 대신 통과 여부, 경로 건수 또는 오류 코드가 나온다. 카카오모빌리티 [대중교통 통합 길찾기](https://developers.kakaomobility.com/affiliate/publictransit/multimodal.html)는 별도 제휴 권한이 필요하다. 장소 검색과 경로 검색 결과를 각각 확인한다.
 
