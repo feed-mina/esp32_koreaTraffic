@@ -24,13 +24,10 @@ npm start
 
 ## 키가 통하는지 확인
 
-- PC에서: `.env` 를 채운 뒤 `npm run smoke`
+- PC에서 카카오만 점검: `.env` 를 채운 뒤 `npm run smoke -- --kakao`
 - 깃허브에서: Actions → **API 키 점검** → Run workflow → 키를 넣어 둔 Environment 이름 입력
 
-키·주소·응답 값은 출력하지 않는다. 통과/실패와 응답의 필드 이름만 나온다.
-
-> 카카오 대중교통 경로 응답의 구간 필드 이름은 아직 실제 응답으로 확인하지 못했다.
-> 점검 결과에 "노선 이름 읽힘 0개"가 나오면, 함께 출력된 필드 이름을 보고 `server/kakao.mjs` 의 `pick()` 목록을 맞춘다.
+키와 응답 원문 대신 통과 여부, 경로 건수 또는 오류 코드가 나온다. 카카오모빌리티 [대중교통 통합 길찾기](https://developers.kakaomobility.com/affiliate/publictransit/multimodal.html)는 별도 제휴 권한이 필요하다. 장소 검색과 경로 검색 결과를 각각 확인한다.
 
 ## 보드에 올리기
 
