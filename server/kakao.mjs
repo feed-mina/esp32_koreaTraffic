@@ -1,22 +1,34 @@
-// 카카오맵 REST API 호출. 키는 서버에만 있고 화면으로 나가지 않는다.
-const HOST = 'https://dapi.kakao.com';
+// 카카오 로컬·카카오모빌리티 REST API 호출. 키는 서버에만 있고 화면으로 나가지 않는다.
+const LOCAL = 'https://dapi.kakao.com';
+const DIRECTIONS = 'https://apis-navi.kakaomobility.com/affiliate/publictransit/v1/multimodal/directions';
 
-async function call(path, params, key) {
-  const url = HOST + path + '?' + new URLSearchParams(params);
+async function call(endpoint, params, key) {
+  const url = endpoint + '?' + new URLSearchParams(params);
   let res;
   try {
-    res = await fetch(url, { headers: { Authorization: 'KakaoAK ' + key }, signal: AbortSignal.timeout(8000) });
+    res = await fetch(url, { headers: { Authorization: 'KakaoAK ' + key, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(8000) });
   } catch { throw Object.assign(new Error('provider_error'), { code: 'provider_error' }); }
   if (res.status === 429) throw Object.assign(new Error('quota'), { code: 'quota' });
-  if (!res.ok) throw Object.assign(new Error('provider_error'), { code: 'provider_error', status: res.status });
-  return res.json();
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw Object.assign(new Error('provider_error'), {
+      code: body?.code === -10 ? 'quota' : 'provider_error',
+      status: res.status,
+      providerCode: Number.isInteger(body?.code) ? body.code : undefined,
+    });
+  }
+  try {
+    return await res.json();
+  } catch {
+    throw Object.assign(new Error('provider_error'), { code: 'provider_error', status: res.status });
+  }
 }
 
 // 주소 검색 + 장소(키워드) 검색을 합쳐 후보를 돌려준다. x가 경도, y가 위도다.
 export async function searchPlaces(q, key) {
   const [addr, kw] = await Promise.allSettled([
-    call('/v2/local/search/address.json', { query: q, size: 5 }, key),
-    call('/v2/local/search/keyword.json', { query: q, size: 5 }, key),
+    call(LOCAL + '/v2/local/search/address.json', { query: q, size: 5 }, key),
+    call(LOCAL + '/v2/local/search/keyword.json', { query: q, size: 5 }, key),
   ]);
   if (addr.status === 'rejected' && kw.status === 'rejected') throw addr.reason;
   const out = [];
@@ -29,49 +41,52 @@ export async function searchPlaces(q, key) {
   return out.filter((p) => Number.isFinite(p.lon) && Number.isFinite(p.lat)).slice(0, 8);
 }
 
-// 대중교통 경로. 요청 항목(start_x/start_y/end_x/end_y)과 totalTime(초)·transfers 는 가이드에 적힌 값이다.
-// 구간(segment) 안의 필드 이름은 이 저장소를 만든 환경에서 카카오 문서를 열 수 없어 확인하지 못했다.
-// 그래서 흔한 이름 여러 개를 차례로 찾아본다. `npm run smoke` 가 실제 응답의 필드 이름(값 제외)을 출력하니
-// 그 결과를 보고 아래 pick() 목록을 맞추면 된다.
-const pick = (o, names) => { for (const n of names) if (o && o[n] != null) return o[n]; };
+const koreanWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short' });
 
 export function normalizeTransit(json) {
-  const routes = pick(json, ['routes', 'paths', 'itineraries']) || [];
-  return routes.map((r, i) => {
-    const segs = pick(r, ['segments', 'sections', 'steps', 'legs', 'subPaths']) || [];
-    const legs = segs.map((s) => {
-      const raw = String(pick(s, ['type', 'mode', 'vehicleType', 'trafficType']) ?? '').toUpperCase();
-      const kind = /BUS/.test(raw) ? 'BUS' : /SUB|METRO|RAIL|TRAIN/.test(raw) ? 'SUBWAY' : 'WALK';
-      const line = pick(s, ['route', 'line', 'vehicle']) || {};
+  if (!Array.isArray(json.journeys)) return [];
+  return json.journeys.flatMap(({ summary, sections }, index) => {
+    if (!Number.isFinite(summary?.total_time) || summary.total_time <= 0 || !Array.isArray(sections) || !sections.length) return [];
+    const legs = sections.map(({ route, departure_stop, arrival_stop }) => {
+      const name = route?.route_short_name || route?.route_full_name;
+      // 카카오는 도보에 Walk, 지하철 노선에만 분기 정보를 보낸다.
+      const kind = name === 'Walk' ? 'WALK' : route?.branch_id || route?.train_type ? 'SUBWAY' : 'BUS';
       return {
         kind,
-        label: String(pick(s, ['routeName', 'name', 'busNo', 'lineName']) ?? pick(line, ['name', 'shortName', 'number']) ?? (kind === 'WALK' ? '걷기' : '')),
-        from: pick(s, ['startName', 'startStopName', 'from'])?.name ?? pick(s, ['startName', 'startStopName']),
-        to: pick(s, ['endName', 'endStopName', 'to'])?.name ?? pick(s, ['endName', 'endStopName']),
+        label: kind === 'WALK' ? '걷기' : name || '',
+        from: departure_stop?.stop_name,
+        to: arrival_stop?.stop_name,
       };
     });
-    const hasBus = legs.some((l) => l.kind === 'BUS'), hasSub = legs.some((l) => l.kind === 'SUBWAY');
-    return {
-      id: 'k-' + i,
-      type: pick(r, ['type', 'pathType']) || (hasBus && hasSub ? 'BUS_AND_SUBWAY' : hasBus ? 'BUS' : hasSub ? 'SUBWAY' : 'WALK'),
-      totalSec: Number(pick(r, ['totalTime', 'duration']) ?? pick(r.summary, ['totalTime', 'duration'])),
-      transfers: Number(pick(r, ['transfers', 'transferCount']) ?? 0),
-      legs, source: 'kakao',
-    };
+    const hasBus = legs.some((leg) => leg.kind === 'BUS');
+    const hasSubway = legs.some((leg) => leg.kind === 'SUBWAY');
+    return [{
+      id: 'k-' + index,
+      type: hasBus && hasSubway ? 'BUS_AND_SUBWAY' : hasBus ? 'BUS' : hasSubway ? 'SUBWAY' : 'WALK',
+      totalSec: summary.total_time,
+      transfers: summary.transfer_count,
+      legs,
+      source: 'kakao',
+    }];
   });
 }
 
-export async function transitRoutes(start, end, key) {
-  const json = await call('/v2/routing/publictraffic', { start_x: start.lon, start_y: start.lat, end_x: end.lon, end_y: end.lat }, key);
-  return { status: json.status, routes: normalizeTransit(json), raw: json };
-}
-
-// 값은 빼고 필드 이름만 뽑는다(스모크 테스트 출력용 · 주소나 좌표가 로그에 남지 않게).
-export function shapeOf(v, depth = 0) {
-  if (Array.isArray(v)) return v.length ? [shapeOf(v[0], depth + 1)] : [];
-  if (v && typeof v === 'object') {
-    if (depth > 5) return '{…}';
-    return Object.fromEntries(Object.keys(v).map((k) => [k, shapeOf(v[k], depth + 1)]));
+export async function transitRoutes(start, end, key, { hhmmss } = {}) {
+  const weekday = koreanWeekday.format(new Date());
+  const params = {
+    start: `${start.lon},${start.lat}`,
+    goal: `${end.lon},${end.lat}`,
+    day_type: weekday === 'Sat' ? 'Saturday' : weekday === 'Sun' ? 'Holiday' : 'Weekday',
+    ...(hhmmss === undefined ? {} : { hhmmss }),
+  };
+  const json = await call(DIRECTIONS, params, key);
+  const status = json?.result_code;
+  if ([1, 2, 3, 1001].includes(status)) return { status, routes: [] };
+  if (status !== 0 || !Array.isArray(json.journeys)) {
+    throw Object.assign(new Error('provider_error'), {
+      code: 'provider_error',
+      resultCode: Number.isInteger(status) ? status : undefined,
+    });
   }
-  return typeof v;
+  return { status, routes: normalizeTransit(json) };
 }
