@@ -1,4 +1,4 @@
-// 「지금 나가요」 텔레그램 알림. 폰이 꺼져 있어도 서버가 1분마다 도착 정보를 보고 나갈 때 한 번 보낸다.
+// '지금 출발' 텔레그램 알림. 앱을 꺼도 서버가 1분마다 도착 정보를 보고 출발할 때 한 번 보낸다.
 // Cloudflare Workers 의 정해진 시각 실행(cron)과 작은 저장소(KV)를 쓴다. PC 서버에서는 저장소가 없어 꺼져 있다.
 // 저장하는 것: 알림 계획(타는 곳 이름·번호, 노선, 걷는 시간, 요일·시간대)과 「방금 보냈음」 표시. 주소·좌표는 없다.
 import '../shared/live.js';
@@ -47,7 +47,7 @@ export function pickAlert(rows, plan) {
   return null;
 }
 export const alertText = (plan, row) =>
-  `${row.kind === 'B' ? '🚌' : '🚇'} ${row.name} · ${row.min}분 뒤${row.status ? ' (' + row.status + ')' : ''}\n지금 나가요 · 걸어서 ${plan.walk}분\n${plan.name}`;
+  `${row.kind === 'B' ? '🚌 ' + row.name + '번' : '🚇 ' + row.name} · ${row.min}분 후${row.status ? ' (' + row.status + ')' : ''}\n지금 출발 · 도보 ${plan.walk}분 (${plan.name})`;
 
 // 텔레그램으로 한 줄 보낸다. 주소에 봇 열쇠가 들어 있으므로 실패해도 주소나 응답을 기록하지 않는다.
 export async function sendTelegram(env, text) {
@@ -104,7 +104,7 @@ export async function alertApi(method, path, body, env, store, pass = '') {
     return { status: 200, body: { plans } };
   }
   if (path === '/api/live/alert/test' && method === 'POST') {
-    const ok = await sendTelegram(env, '도착 키링 알림 시험입니다. 이 글이 보이면 연결된 것입니다.');
+    const ok = await sendTelegram(env, '도착 키링 테스트 알림입니다. 이 글이 보이면 연결된 것입니다.');
     return { status: ok ? 200 : 502, body: ok ? { ok: true } : { error: 'telegram_failed' } };
   }
   return { status: 404, body: { error: 'not_found' } };

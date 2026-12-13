@@ -80,9 +80,9 @@
       else if (r.away === 0 || min === 0 || (Number.isFinite(r.etaSec) && r.etaSec <= 30)) { eta = '곧'; status = '곧 도착'; msg = walk > 1 ? '다음 차 타요' : '지금 타요'; }
       else {
         eta = Number.isFinite(min) ? min + '분' : r.away + unit;
-        status = Number.isFinite(r.away) ? r.away + unit + ' 전' : min + '분 뒤';
+        status = Number.isFinite(r.away) ? r.away + unit + ' 전' : min + '분 후';
         const spare = Number.isFinite(min) ? min - walk : NaN;      // 걸어가고 남는 시간
-        msg = !Number.isFinite(spare) ? '' : spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 나가요' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요';
+        msg = !Number.isFinite(spare) ? '' : spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 출발' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요';
       }
       // 화면 선로는 4칸이다. 100 = 내 정류장, 0 = 4칸 넘게 떨어짐.
       const steps = r.away === -1 ? 0 : Number.isFinite(r.away) ? r.away : Number.isFinite(min) ? min / 2 : 4;
@@ -114,7 +114,7 @@
   function retime(sec, walk) {
     if (sec <= 30) return { eta: '곧', status: '곧 도착', msg: walk > 1 ? '다음 차 타요' : '지금 타요' };
     const min = Math.ceil(sec / 60), spare = min - walk;
-    return { eta: min + '분', status: null, msg: spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 나가요' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요' };
+    return { eta: min + '분', status: null, msg: spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 출발' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요' };
   }
   // 블루투스는 한 번에 20바이트씩 보낸다. 한글이 중간에서 잘려도 키링이 이어 붙인다.
   function chunks(text, size = 20) {

@@ -42,7 +42,7 @@ test('걸어갈 시간에 맞는 차만 고른다', () => {
   assert.equal(pickAlert([row(200)], p), null);                        // 4분 뒤: 이미 늦었다
   assert.equal(pickAlert([row(330, '88')], p), null);                  // 고르지 않은 노선
   assert.equal(pickAlert([row(200), row(340)], p).min, 6);             // 늦은 차는 넘기고 다음 차
-  assert.match(alertText(p, pickAlert([row(360)], p)), /7770 · 6분 뒤 \(3정류장 전\)\n지금 나가요 · 걸어서 5분\n집 앞 정류장/);
+  assert.match(alertText(p, pickAlert([row(360)], p)), /^🚌 7770번 · 6분 후 \(3정류장 전\)\n지금 출발 · 도보 5분 \(집 앞 정류장\)$/);
 });
 
 test('1분마다 살피기: 시간대 안에서만 받고, 같은 차는 한 번만 보낸다', async (t) => {
