@@ -208,8 +208,9 @@ void drawDetail() {
 void drawClock() {
   if (!clockSet) { oled.setFont(KOREAN); oled.drawUTF8(0, 38, "시각 모름"); return; }
   long t = clockOffset + (long)(millis() / 1000) + 9 * 3600;   // 한국 시각
-  char buf[6];
-  snprintf(buf, sizeof(buf), "%02ld:%02ld", (t % 86400) / 3600, (t % 3600) / 60);
+  long day = ((t % 86400) + 86400) % 86400;                       // 음수가 되지 않게
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%02d:%02d", (int)(day / 3600), (int)(day % 3600 / 60));
   oled.setFont(u8g2_font_logisoso32_tn);
   oled.drawStr(12, 48, buf);
 }

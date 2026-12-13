@@ -1,0 +1,39 @@
+name: API 키 점검
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "키를 저장한 Environment 이름 (Settings → Environments)"
+        required: true
+        type: string
+      scope:
+        description: "점검 범위"
+        type: choice
+        default: kakao
+        options:
+          - kakao
+          - all
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 카카오 키와 대중교통 경로 확인
+        if: inputs.scope == 'kakao'
+        run: npm run smoke -- --kakao
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+      - name: 전체 공급사 확인
+        if: inputs.scope == 'all'
+        run: npm run smoke
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          SEOUL_ARR_INFO_BY: ${{ secrets.SEOUL_ARR_INFO_BY }}
+          GYEONGGI_ARR_INFO_BY: ${{ secrets.GYEONGGI_ARR_INFO_BY }}
+          REAL_TIME_STATION_ARRIVAL: ${{ secrets.REAL_TIME_STATION_ARRIVAL }}
