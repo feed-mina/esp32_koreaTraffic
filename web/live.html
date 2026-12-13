@@ -200,10 +200,12 @@ h3{font-size:.95rem}
 
   let raw = [], fetchedAt = 0, view = 0, shownPos = [0, 0, 0], frameState = null, fails = 0;
   let device = null, writer = null, sending = false, wake = null;
+  const API = globalThis.KRT_API || '';      // 안드로이드 앱에서는 인터넷에 올린 창구 주소, 크롬에서는 같은 주소라 비어 있다
+  const NATIVE = globalThis.KeyringNative;   // 안드로이드 앱에서만 있다(app/native.js)
 
   // ── 서버
   async function api(path) {
-    const res = await fetch('api/live/' + path, { headers: store.pass ? { 'x-live-pass': store.pass } : {} });
+    const res = await fetch(API + 'api/live/' + path, { headers: store.pass ? { 'x-live-pass': store.pass } : {} });
     if (res.status === 401) { $('passPanel').hidden = false; throw new Error('need_pass'); }
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || 'error');
@@ -254,7 +256,7 @@ h3{font-size:.95rem}
   const trip = () => store.trip;
   async function pull() {
     const t = trip();
-    if (!t || document.hidden) return;
+    if (!t || (document.hidden && !writer)) return;
     try {
       const q = t.type === 'gbus' ? 'type=gbus&stop=' + encodeURIComponent(t.stop) : 'type=subway&station=' + encodeURIComponent(t.station);
       const r = await api('arrivals?' + q);
@@ -288,7 +290,7 @@ h3{font-size:.95rem}
     }
     sendFrame(frame);
   }
-  setInterval(pull, 20000); setInterval(() => { if (fetchedAt && !document.hidden) tick(); }, 5000);
+  setInterval(pull, 20000); setInterval(() => { if (fetchedAt && (!document.hidden || writer)) tick(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
 
   // ── 블루투스
@@ -301,9 +303,15 @@ h3{font-size:.95rem}
     finally { sending = false; }
   }
   async function link() {
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_ID);
-    writer = await service.getCharacteristic(WRITE_ID);
+    if (NATIVE) {
+      if (device.linked) await NATIVE.reconnect();
+      device.linked = true;
+      writer = { writeValueWithResponse: (bytes) => NATIVE.write(SERVICE_ID, WRITE_ID, bytes) };
+    } else {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_ID);
+      writer = await service.getCharacteristic(WRITE_ID);
+    }
     bleSay('키링 연결됨', true); $('bleBtn').textContent = '연결 끊기'; $('bleMsg').textContent = '';
     tick();
   }
@@ -312,7 +320,14 @@ h3{font-size:.95rem}
     if (device && !device.userClosed) setTimeout(() => link().catch(() => { $('bleMsg').textContent = '다시 연결하지 못했습니다. 버튼을 눌러 주세요.'; }), 2000);
   }
   $('bleBtn').onclick = async () => {
-    if (writer) { device.userClosed = true; device.gatt.disconnect(); return; }
+    if (writer) { device.userClosed = true; if (NATIVE) { await NATIVE.disconnect().catch(() => {}); dropped(); } else device.gatt.disconnect(); return; }
+    if (NATIVE) {
+      try {
+        device = { userClosed: false, linked: false };
+        bleSay('연결하는 중'); await NATIVE.connect(SERVICE_ID, dropped); await link();
+      } catch { device = null; bleSay('연결 안 됨'); $('bleMsg').textContent = '연결하지 못했습니다. 키링 전원과 폰 블루투스, 근처 기기 권한을 확인해 주세요.'; }
+      return;
+    }
     if (!navigator.bluetooth) { $('bleMsg').textContent = '이 브라우저는 블루투스 연결을 지원하지 않습니다. 안드로이드나 PC의 크롬에서 열어 주세요.'; return; }
     try {
       device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'KRT' }], optionalServices: [SERVICE_ID] });
@@ -321,6 +336,7 @@ h3{font-size:.95rem}
       bleSay('연결하는 중'); await link();
     } catch (e) { if (e.name !== 'NotFoundError') $('bleMsg').textContent = '연결하지 못했습니다. 키링 전원과 폰 블루투스를 확인해 주세요.'; }
   };
+  if (NATIVE) $('wakeBtn').hidden = true;   // 앱은 위쪽 알림으로 살아 있으므로 화면을 켜 둘 필요가 없다
   $('wakeBtn').onclick = async () => {
     try {
       if (wake) { await wake.release(); wake = null; }
@@ -442,7 +458,7 @@ h3{font-size:.95rem}
 
   async function boot() {
     try {
-      const h = await (await fetch('api/live/health')).json();
+      const h = await (await fetch(API + 'api/live/health')).json();
       const real = h.real.subway || h.real.gbus;
       $('mode').textContent = real ? '실제 정보' : '가상 정보'; $('mode').classList.toggle('real', real);
     } catch { $('mode').textContent = '서버 없음'; }

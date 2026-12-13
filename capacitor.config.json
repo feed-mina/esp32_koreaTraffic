@@ -1,0 +1,8 @@
+{
+  "appId": "com.feedmina.krtkeyring",
+  "appName": "도착 키링",
+  "webDir": "dist/app",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}
