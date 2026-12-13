@@ -32,10 +32,12 @@ struct Row {
   char kind;      // 'B' 버스, 'T' 전철
   int pos;        // 폰이 알려 준 위치 0~100 (100 = 내 정류장)
   float shown;    // 화면에 그리고 있는 위치. pos 를 천천히 따라간다
+  long sec;       // 폰이 알려 준 남은 초. 모르면 -1. 폰 소식이 뜸해도 이 값에서 스스로 줄여 그린다
 };
 Row rows[3];
 int rowCount = 0;
 String title = "", rightText = "";
+int walkMin = 0;            // 타는 곳까지 걷는 분. 한마디를 다시 고를 때 쓴다
 
 SemaphoreHandle_t lock;     // 블루투스가 글을 넣는 동안 화면 쪽이 읽지 않게 막는 자물쇠
 String inbox = "";          // 받는 중인 글
@@ -62,6 +64,7 @@ String part(const String &line, int n) {
 //   S|왼쪽 제목|오른쪽 글    N|지금 시각(초)    R|이름|남은 시간|B 또는 T|위치|상태|덧붙임|한마디
 void applyFrame(const String &text) {
   Row next[3];
+  long secs[3] = {-1, -1, -1};
   int count = 0;
   int from = 0;
   while (from < (int)text.length()) {
@@ -74,6 +77,9 @@ void applyFrame(const String &text) {
     else if (type == "N") {
       long now = part(line, 1).toInt();
       if (now > 0) { clockOffset = now - (long)(millis() / 1000); clockSet = true; }
+    } else if (type == "T") {              // T|걷는 분|첫 줄 남은 초|둘째 줄|셋째 줄
+      walkMin = constrain((int)part(line, 1).toInt(), 0, 60);
+      for (int i = 0; i < 3; i++) { String v = part(line, 2 + i); secs[i] = v.length() ? v.toInt() : -1; }
     } else if (type == "R" && count < 3) {
       Row &r = next[count];
       r.name = part(line, 1);
@@ -88,10 +94,29 @@ void applyFrame(const String &text) {
       count++;
     }
   }
-  for (int i = 0; i < count; i++) rows[i] = next[i];
+  for (int i = 0; i < count; i++) { next[i].sec = secs[i]; rows[i] = next[i]; }
   rowCount = count;
   everGot = true;
   lastFrame = millis();
+}
+
+// 폰 소식이 뜸해도(화면이 꺼져 느려졌을 때) 마지막으로 받은 남은 초에서 스스로 줄여 글을 다시 만든다.
+// 폰 쪽 shared/live.js 의 retime 과 같은 규칙이다. 차 위치(몇 정류장 전)는 폰 소식이 와야 바뀐다.
+void retime() {
+  long gone = (long)((millis() - lastFrame) / 1000);
+  for (int i = 0; i < rowCount; i++) {
+    if (rows[i].sec < 0) continue;
+    long left = rows[i].sec - gone;
+    if (left <= 30) {
+      rows[i].eta = "곧";
+      if (i == 0) { rows[i].status = "곧 도착"; rows[i].msg = walkMin > 1 ? "다음 차 타요" : "지금 타요"; }
+    } else {
+      long minutes = (left + 59) / 60;
+      long spare = minutes - walkMin;
+      rows[i].eta = String(minutes) + "분";
+      if (i == 0) rows[i].msg = spare < 0 ? "다음 차 타요" : spare <= 1 ? "지금 나가요" : spare <= 4 ? "슬슬 준비해요" : "여유 있어요";
+    }
+  }
 }
 
 // 받는 글에서 다 온 묶음(끝이 점 한 줄)을 꺼낸다. 여러 묶음이 쌓였으면 마지막 것만 쓴다.
@@ -226,7 +251,9 @@ void loop() {
   for (int i = 0; i < rowCount; i++) rows[i].shown += (rows[i].pos - rows[i].shown) * 0.12;   // 차가 미끄러지듯 움직인다
 
   // 2분 넘게 새 정보가 없으면 지난 정보를 지운다(틀린 시간을 계속 보여 주지 않기 위해).
-  bool fresh = everGot && millis() - lastFrame < 120000UL;
+  // 스스로 초를 세므로 폰 소식이 5분까지 끊겨도 그린다. 그보다 길면 낡은 정보라 비운다.
+  bool fresh = everGot && millis() - lastFrame < 300000UL;
+  if (fresh) retime();
   oled.clearBuffer();
   if (screen == 2) drawClock();
   else if (!fresh) drawWaiting();

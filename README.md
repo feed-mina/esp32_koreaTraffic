@@ -102,6 +102,46 @@ npx wrangler deploy
 - 경기 버스 응답의 항목 이름(`routeName`, `predictTime1`, `locationNo1`, `remainSeatCnt1`, `stationId`, `stationName`, `mobileNo`, `distance`)은 공식 문서로 확인하지 못했다. 실제 키로 한 번 불러 보고 다르면 `shared/live.js` 의 `normalizeGbus`, `server/live-api.mjs` 의 정류장 부분을 고친다.
 - 실제 키를 넣은 호출, Cloudflare 배포, 실제 폰의 블루투스 연결은 해 보지 못했다. 가상 정보와 가짜 응답으로만 테스트했다(`npm test`).
 
+## 화면을 꺼도 쓰기 (안드로이드 앱 · 스스로 초 세기 · 텔레그램 알림)
+
+웹 화면은 폰 화면이 켜져 있을 때만 키링에 보낸다. 세 가지로 보완한다.
+
+**1. 안드로이드 앱 (Capacitor)** — 같은 화면을 앱으로 감싸고, 블루투스와 「알림 유지」만 앱 부품으로 바꾼다. Node.js 22 이상, Android Studio 2025.2.1 이상.
+
+```bash
+npm install
+KRT_API_URL=https://내주소.workers.dev npm run app:build   # 화면 묶기 + 창구 주소 넣기(열쇠는 안 들어간다)
+npx cap add android
+npm run app:setup        # 알림 유지에 필요한 권한·등록·작은 그림을 android/ 에 넣는다
+npx cap sync android
+npx cap open android     # Android Studio 에서 APK 만들기 → 폰에 설치
+```
+
+화면을 고친 뒤에는 `KRT_API_URL=… npm run app:sync` 후 APK 를 다시 만든다. `android/` 폴더는 깃허브에 올리지 않는다(위 명령으로 다시 만든다).
+
+**2. 키링이 스스로 초 세기** — 폰이 남은 초를 같이 보내고(`T|걷는 분|초|초|초`), 키링이 소식이 없는 동안에도 남은 시간과 한마디를 스스로 줄여 그린다. 폰 소식이 5분 끊기면 화면을 비운다. `firmware/04_ble_live` 를 다시 올려야 한다. 차 그림의 위치는 폰 소식이 와야 바뀐다.
+
+**3. 「지금 나가요」 텔레그램 알림** — Cloudflare 가 1분마다 도착 정보를 보고, 걸어갈 시간에 맞는 차가 오면 한 번 보낸다. 폰 화면·앱이 꺼져 있어도 온다.
+
+```bash
+npx wrangler secret put TELEGRAM_BOT_TOKEN   # 텔레그램 @BotFather 에서 받은 봇 열쇠
+npx wrangler secret put TELEGRAM_CHAT_ID     # 내 대화방 번호(숫자)
+npx wrangler deploy                          # 알림 계획을 둘 작은 저장소(KV)가 자동으로 만들어진다
+```
+
+- `/live` 맨 아래 「나갈 시간 알림」에서 지금 구간, 요일, 시간대를 정해 켠다. 「시험 보내기」로 확인한다.
+- 켜지는 조건: 암호(`LIVE_PASSCODE`) + 텔레그램 값 두 개 + 저장소. 암호 없이 열린 주소에서는 남이 알림을 바꿀 수 있어 켜지지 않는다.
+- 구간 4개, 한 구간에 120분까지. 60분짜리 하나면 하루 60번 도착 정보를 받는다(서울 전철 키의 하루 한도 안).
+- 저장소에 남는 것: 타는 곳 이름·번호, 노선, 걷는 시간, 요일·시간대, 「방금 보냈음」 표시. 주소·좌표는 없다.
+- 실제 키가 없는 수단(가상 정보)으로는 알리지 않는다.
+
+**확인하지 못한 것**
+
+- APK 만들기, 실제 폰에서의 블루투스 부품·알림, 앱 안의 「지금 위치로」와 주소 찾기 창.
+- 화면을 끈 뒤 앱 속 5초 시계가 얼마나 느려지는지. 느려져도 2번이 화면을 이어 준다.
+- 스스로 초 세기를 넣은 보드 코드의 컴파일·실기.
+- 실제 텔레그램 보내기, Cloudflare 의 1분 실행과 저장소 자동 만들기(wrangler 4.45 이상의 베타 기능). 안 만들어지면 `npx wrangler kv namespace create ALERTS` 로 만들고 나온 id 를 `wrangler.toml` 에 더한다.
+
 ## 구성
 
 ```
@@ -110,6 +150,8 @@ web/live.html       실시간 도착 화면 + 블루투스 보내기
 shared/live.js      도착 정보 정리 · 키링에 보낼 글 만들기
 server/live-api.mjs 실시간 도착 API (PC 서버와 Cloudflare 가 같이 씀)
 worker/index.mjs    Cloudflare Workers 용 입구
+server/alert.mjs    「지금 나가요」 텔레그램 알림(1분마다 살피기)
+app/native.js       안드로이드 앱에서만 쓰는 블루투스·알림 유지
 shared/core.js      시간 계산 · 가상 경로 · 키링 연결(웹과 서버가 같이 씀)
 server/index.mjs    웹과 API를 내는 서버
 server/kakao.mjs    카카오맵 호출
@@ -128,5 +170,6 @@ test/               계산·연결 테스트 (npm test)
 ## 아직 안 한 것
 
 - 시간표 기준 역산
-- 서울 시내버스, 아이폰에서 블루투스 쓰기(따로 앱이 필요하다)
+- 서울 시내버스, 아이폰 앱
+- 받기·보내기를 통째로 안드로이드 쪽에서 하기(화면을 끄면 아예 끊기는 폰일 때)
 - 배터리와 케이스
