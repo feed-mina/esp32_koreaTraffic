@@ -1,0 +1,28 @@
+{
+  "name": "esp32-korea-traffic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "버스·지하철 도착 시간 키링 프로토타입 (휴대폰 웹 + 서버 + ESP32 키링)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
+    "build:live": "node scripts/build-live.mjs",
+    "app:build": "node scripts/build-app.mjs",
+    "app:setup": "node scripts/android-setup.mjs",
+    "app:sync": "npm run app:build && npx cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor-community/bluetooth-le": "^8.4.0",
+    "@capawesome-team/capacitor-android-foreground-service": "^8.1.0",
+    "esbuild": "^0.25.0"
+  }
+}

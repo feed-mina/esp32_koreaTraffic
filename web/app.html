@@ -1,0 +1,366 @@
+<title>도착 시간 키링</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 배치: 폰 한 손 화면. 맨 위에 키링(실물과 같은 72×40 점 화면), 그 아래 입력 → 경로 카드. */
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --ink:#131a26; --muted:#566074; --line:#d5dbe5;
+  --accent:#0b5fc4; --accent-ink:#ffffff; --accent-soft:#e3eefb;
+  --ok:#17794a; --ok-soft:#e1f3e9; --warn:#96590a; --warn-soft:#fbefd6; --bad:#b3261e; --bad-soft:#fbe6e4;
+  --pcb:#5b3aa6; --pcb-edge:#44287f; --gold:#d9b44a; --oled:#05070b; --px:#dff1ff;
+  --sans:"IBM Plex Sans KR",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e131b; --surface:#171e29; --ink:#e9edf4; --muted:#9aa5b8; --line:#2b3545;
+  --accent:#6aa9ff; --accent-ink:#06162c; --accent-soft:#16263d;
+  --ok:#5fd09a; --ok-soft:#12291f; --warn:#f0bd5e; --warn-soft:#2e2410; --bad:#ff8f86; --bad-soft:#331816;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e131b; --surface:#171e29; --ink:#e9edf4; --muted:#9aa5b8; --line:#2b3545;
+  --accent:#6aa9ff; --accent-ink:#06162c; --accent-soft:#16263d;
+  --ok:#5fd09a; --ok-soft:#12291f; --warn:#f0bd5e; --warn-soft:#2e2410; --bad:#ff8f86; --bad-soft:#331816;
+  color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--sans);word-break:keep-all;overflow-wrap:anywhere}
+.wrap{max-width:560px;margin:0 auto;padding-block:20px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:20px}
+h1,h2,h3,p{margin:0}
+h1{font-size:1.45rem;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:1.05rem;line-height:1.35}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.badge{font-size:.8rem;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--warn-soft);color:var(--warn)}
+.badge.real{background:var(--ok-soft);color:var(--ok)}
+.muted{color:var(--muted);font-size:.9rem}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+
+/* 키링 */
+.ring-area{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.board{position:relative;flex:0 0 auto;width:min(100%,236px);background:var(--pcb);border:2px solid var(--pcb-edge);border-radius:10px;padding:14px 14px 30px}
+.board::before{content:"";position:absolute;left:50%;bottom:-9px;width:44px;height:16px;transform:translateX(-50%);background:#b9c0cc;border:2px solid #7f8794;border-radius:3px}
+.board .pins{position:absolute;inset:8px auto 8px 4px;width:4px;background:repeating-linear-gradient(var(--gold) 0 5px,transparent 5px 11px)}
+.board .pins.r{inset:8px 4px 8px auto}
+.board canvas{display:block;width:100%;aspect-ratio:72/40;background:var(--oled);border:3px solid #1c1f27;border-radius:4px;image-rendering:pixelated}
+.board small{position:absolute;left:0;right:0;bottom:9px;text-align:center;color:#d9cdf5;font:500 .62rem/1 var(--mono);letter-spacing:.08em}
+.ring-side{flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.state{font-weight:600}
+.state.on{color:var(--ok)}
+
+/* 입력 */
+form{display:flex;flex-direction:column;gap:14px}
+label,.lbl{font-size:.86rem;font-weight:600;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>input{flex:1 1 150px;min-width:0}
+input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:600 .95rem/1.2 var(--sans);min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.cands{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cands button{width:100%;text-align:left;font-weight:500;background:var(--bg)}
+.cands span{display:block;color:var(--muted);font-size:.82rem;font-weight:400}
+.picked{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--accent-soft);border-radius:10px;padding:8px 8px 8px 12px}
+.picked b{font-weight:600;min-width:0}
+.picked button{min-height:36px;padding:6px 10px;font-size:.85rem}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+.msg{font-size:.9rem;color:var(--muted);min-height:1.4em}
+.msg.err{color:var(--bad)}
+
+/* 경로 */
+#routes{display:flex;flex-direction:column;gap:12px}
+.route{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.route.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.route header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{font-size:.78rem;font-weight:600;padding:2px 9px;border-radius:999px}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.tight{background:var(--warn-soft);color:var(--warn)}.pill.late{background:var(--bad-soft);color:var(--bad)}
+.leave{display:flex;align-items:baseline;gap:10px}
+.leave strong{font:600 2.1rem/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.92rem}
+dt{color:var(--muted)}dd{margin:0;font-variant-numeric:tabular-nums}
+.legs{font-size:.88rem;color:var(--muted)}
+.basis{font-size:.8rem;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>도착 시간 키링</h1>
+    <span class="badge" id="mode">확인 중</span>
+  </div>
+
+  <section class="panel" aria-labelledby="h-ring">
+    <h2 id="h-ring">키링</h2>
+    <div class="ring-area">
+      <div class="board" aria-hidden="true">
+        <i class="pins"></i><i class="pins r"></i>
+        <canvas id="oled" width="72" height="40"></canvas>
+        <small>ESP32-C3 · 72×40</small>
+      </div>
+      <div class="ring-side">
+        <p class="state" id="pairState">연결 안 됨</p>
+        <div id="pairBox" class="field">
+          <label for="code">키링 화면에 뜬 숫자 6자리</label>
+          <div class="row">
+            <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
+            <button type="button" id="pairBtn">연결</button>
+          </div>
+        </div>
+        <div id="pairedBox" class="row" hidden>
+          <button type="button" id="endBtn">안내 끝내기</button>
+          <button type="button" id="unpairBtn">연결 해제</button>
+        </div>
+        <p class="msg" id="pairMsg" role="status"></p>
+      </div>
+    </div>
+    <p class="muted" id="ringNote">이 그림은 화면 속 가상 키링이다. 실제 보드도 같은 방식으로 숫자를 띄우고 같은 세 줄을 그린다.</p>
+  </section>
+
+  <form class="panel" id="trip" novalidate>
+    <h2>어디로, 몇 시까지</h2>
+    <div class="field" id="f-start"></div>
+    <div class="field" id="f-end"></div>
+    <div class="two">
+      <div class="field">
+        <label for="target">도착하고 싶은 날짜·시각 (한국 시각)</label>
+        <input id="target" type="datetime-local" required>
+      </div>
+      <div class="field">
+        <label for="buffer">여유 시간 (분)</label>
+        <input id="buffer" type="number" inputmode="numeric" min="0" max="60" value="8" required>
+      </div>
+    </div>
+    <button class="primary" id="go">경로 찾기</button>
+    <p class="msg" id="formMsg" role="status"></p>
+  </form>
+
+  <section id="routes" aria-live="polite"></section>
+</div>
+
+<script>/*__CORE__*/</script>
+<script>
+(() => {
+  const C = globalThis.TransitCore;
+  const $ = (id) => document.getElementById(id);
+  const SESSION = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+
+  // 서버가 없을 때(체험판) 쓰는 장소. 좌표는 어림값이다.
+  const DEMO_PLACES = [
+    ['서울역', 126.9707, 37.5547], ['광화문역', 126.9769, 37.5716], ['여의도 한강공원', 126.9326, 37.5265],
+    ['강남역', 127.0276, 37.4979], ['홍대입구역', 126.9237, 37.5572], ['잠실역', 127.1002, 37.5133],
+    ['사당역', 126.9816, 37.4766], ['판교역', 127.1112, 37.3948], ['수원역', 127.0001, 37.2659], ['일산 호수공원', 126.7690, 37.6576],
+  ].map(([name, lon, lat]) => ({ name, address: '체험용 장소', lon, lat }));
+  const demoSearch = (q) => DEMO_PLACES.filter((p) => p.name.replace(/\s/g, '').includes(q.replace(/\s/g, '')));
+
+  // ── 서버와 통하는 창구. 서버가 없으면 같은 계산을 화면 안에서 한다.
+  const local = (() => {
+    const hub = new C.DeviceHub();
+    return {
+      mode: 'mock',
+      places: async () => null,
+      plan: async (body) => {
+        const now = Date.now(), bad = C.validatePlan(body, now);
+        if (bad) return { error: bad };
+        const targetMs = C.parseKst(body.target);
+        const routes = C.rankRoutes(C.mockRoutes(body.start, body.end), { nowMs: now, targetMs, bufferMin: Number(body.bufferMin) });
+        return routes.length ? { mode: 'mock', nowMs: now, targetMs, routes } : { error: 'no_route' };
+      },
+      hello: async () => hub.hello(Date.now()),
+      poll: async (t) => hub.poll(t, Date.now()),
+      pair: async (code) => hub.pair(SESSION, code, Date.now()),
+      send: async (guide) => hub.send(SESSION, guide),
+      clear: async () => hub.clear(SESSION),
+      unpair: async () => hub.unpair(SESSION),
+    };
+  })();
+  const http = async (method, path, body, headers = {}) => {
+    const res = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-session': SESSION, ...headers }, body: body ? JSON.stringify(body) : undefined });
+    return res.json();
+  };
+  const remote = (mode) => ({
+    mode,
+    places: async (q) => (await http('GET', 'api/places?q=' + encodeURIComponent(q))).places,
+    plan: (body) => http('POST', 'api/trips/plan', body),
+    hello: () => http('POST', 'api/device/hello'),
+    poll: (t) => http('GET', 'api/device/guide', null, { authorization: 'Bearer ' + t }),
+    pair: (code) => http('POST', 'api/keyring/pair', { code }),
+    send: (guide) => http('POST', 'api/keyring/send', { guide }),
+    clear: () => http('POST', 'api/keyring/clear', {}),
+    unpair: () => http('POST', 'api/keyring/unpair', {}),
+  });
+  let api = local;
+
+  // ── 가상 키링: 실제 보드와 같은 순서로 움직인다 (숫자 띄우기 → 2초마다 안내 묻기 → 세 줄 그리기)
+  const oled = $('oled').getContext('2d', { willReadFrequently: true });
+  function draw(lines) {
+    oled.fillStyle = '#05070b'; oled.fillRect(0, 0, 72, 40);
+    oled.fillStyle = '#fff'; oled.font = '10px monospace'; oled.textBaseline = 'alphabetic';
+    lines.forEach((t, i) => oled.fillText(String(t), 0, 10 + i * 13, 72));
+    const img = oled.getImageData(0, 0, 72, 40), d = img.data;   // 글자를 점으로 딱 끊는다
+    for (let i = 0; i < d.length; i += 4) {
+      const on = d[i] > 120;
+      d[i] = on ? 223 : 5; d[i + 1] = on ? 241 : 7; d[i + 2] = on ? 255 : 11; d[i + 3] = 255;
+    }
+    oled.putImageData(img, 0, 0);
+  }
+  const ring = { token: null, code: null, hadGuide: false };
+  async function ringTick() {
+    try {
+      if (!ring.token) {
+        const h = await api.hello();
+        if (h.error) return draw(['OFFLINE']);
+        ring.token = h.token; ring.code = h.code; ring.hadGuide = false;
+      }
+      const r = await api.poll(ring.token);
+      if (r.error) { ring.token = null; return; }          // 연결이 해제됨 → 다음 차례에 새 숫자
+      if (!r.paired) return draw(['PAIR CODE', ring.code]);
+      if (r.guide) { ring.hadGuide = true; return draw(C.keyringLines(r.guide, r.now)); }
+      draw(ring.hadGuide ? ['CHECK WEB'] : ['READY', 'SEND FROM', 'WEB']);
+    } catch { draw(['OFFLINE']); }
+  }
+
+  // ── 연결
+  let paired = false, activeRoute = null;
+  function setPaired(v, msg = '') {
+    paired = v;
+    $('pairState').textContent = v ? '연결됨' : '연결 안 됨';
+    $('pairState').classList.toggle('on', v);
+    $('pairBox').hidden = v; $('pairedBox').hidden = !v;
+    $('pairMsg').textContent = msg; $('pairMsg').classList.remove('err');
+    document.querySelectorAll('.route .sendBtn').forEach((b) => { b.disabled = !v; b.textContent = v ? '키링에 보내기' : '키링을 먼저 연결'; });
+  }
+  const PAIR_ERR = { bad_code: '숫자 6자리를 넣어 주세요.', expired: '숫자의 유효 시간(5분)이 지났습니다. 키링을 다시 켜서 새 숫자를 받으세요.', unknown: '이 숫자를 띄운 키링이 없습니다. 화면의 숫자를 다시 확인하세요.' };
+  $('pairBtn').addEventListener('click', async () => {
+    const r = await api.pair($('code').value.trim()).catch(() => ({ error: 'net' }));
+    if (r.ok) { $('code').value = ''; setPaired(true, '경로를 고르고 "키링에 보내기"를 누르세요.'); ringTick(); }
+    else { $('pairMsg').textContent = PAIR_ERR[r.error] || '서버와 통신하지 못했습니다.'; $('pairMsg').classList.add('err'); }
+  });
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('pairBtn').click(); } });
+  async function endGuide(msg) {
+    await api.clear().catch(() => {});
+    activeRoute = null; markActive(); $('pairMsg').textContent = msg; ringTick();
+  }
+  $('endBtn').addEventListener('click', () => endGuide('안내를 끝냈습니다. 키링 화면에서도 지웠습니다.'));
+  $('unpairBtn').addEventListener('click', async () => {
+    await api.unpair().catch(() => {});
+    activeRoute = null; markActive(); setPaired(false, '연결을 해제했습니다.'); ringTick();
+  });
+
+  // ── 출발지·도착지 입력
+  function placeField(host, key, title, withGeo) {
+    const st = { place: null, seq: 0 };
+    host.innerHTML = `<label for="${key}-q">${title}</label>
+      <div class="picked" hidden><b></b><button type="button">바꾸기</button></div>
+      <div class="row"><input id="${key}-q" autocomplete="off" placeholder="주소나 장소 이름 (예: 서울역)">
+        <button type="button" class="find">검색</button>${withGeo ? '<button type="button" class="geo">내 위치</button>' : ''}</div>
+      <ul class="cands"></ul><p class="msg" role="status"></p>`;
+    const q = host.querySelector('input'), list = host.querySelector('.cands'), msg = host.querySelector('.msg');
+    const picked = host.querySelector('.picked'), row = host.querySelector('.row');
+    const pick = (p) => { st.place = p; picked.hidden = !p; row.hidden = !!p; list.innerHTML = ''; msg.textContent = ''; if (p) picked.querySelector('b').textContent = p.name; };
+    picked.querySelector('button').addEventListener('click', () => { pick(null); q.focus(); });
+    q.addEventListener('input', () => { st.place = null; });      // 새로 고르기 전에는 이전 좌표를 지운다
+    async function find() {
+      const text = q.value.trim(), my = ++st.seq;
+      if (text.length < 2) { msg.textContent = '두 글자 이상 넣어 주세요.'; return; }
+      msg.textContent = '찾는 중…'; list.innerHTML = '';
+      let places = null;
+      try { places = await api.places(text); } catch { /* 아래에서 안내 */ }
+      if (my !== st.seq) return;                                   // 늦게 온 이전 답은 버린다
+      if (places === null) places = api.mode === 'mock' ? demoSearch(text) : [];
+      msg.textContent = places.length ? '' : (api.mode === 'mock' ? '체험용 장소: ' + DEMO_PLACES.map((p) => p.name).join(', ') : '찾은 곳이 없습니다. 다른 이름으로 검색해 보세요.');
+      for (const p of places) {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button'; b.append(p.name); const s = document.createElement('span'); s.textContent = p.address || ''; b.append(s);
+        b.addEventListener('click', () => pick(p)); li.append(b); list.append(li);
+      }
+    }
+    host.querySelector('.find').addEventListener('click', find);
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+    if (withGeo) host.querySelector('.geo').addEventListener('click', () => {
+      const fail = () => { msg.textContent = '위치를 쓸 수 없습니다. 주소나 장소 이름으로 검색해 주세요.'; q.focus(); };
+      if (!navigator.geolocation) return fail();
+      msg.textContent = '위치 확인 중…';
+      try {
+        navigator.geolocation.getCurrentPosition((pos) => {
+          if (pos.coords.accuracy > 500) { msg.textContent = '위치가 정확하지 않습니다(오차 500m 이상). 주소로 검색해 주세요.'; return; }
+          pick({ name: '내 위치', lon: pos.coords.longitude, lat: pos.coords.latitude });
+        }, fail, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+      } catch { fail(); }
+    });
+    return st;
+  }
+  const start = placeField($('f-start'), 'start', '출발지', true);
+  const end = placeField($('f-end'), 'end', '도착지', false);
+
+  // 기본 목표: 한 시간 뒤 (한국 시각)
+  const kstInput = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(ms)).replace(' ', 'T');
+  $('target').value = kstInput(Date.now() + 3600000);
+
+  // ── 경로 찾기
+  const TYPE = { BUS: '버스', SUBWAY: '지하철', BUS_AND_SUBWAY: '버스 + 지하철', WALK: '걷기' };
+  const STATUS = { ok: '여유 있음', tight: '여유 시간 부족', late: '예상 도착이 목표보다 늦음' };
+  const PLAN_ERR = { out_of_range: '서비스 범위(국내) 밖의 위치입니다.', bad_target: '도착 시각은 지금부터 7일 안으로 정해 주세요.', bad_buffer: '여유 시간은 0~60분으로 정해 주세요.',
+    no_route: '이 구간의 버스·지하철 경로를 찾지 못했습니다. 출발지나 도착지를 바꿔 보세요.', quota: '오늘 쓸 수 있는 조회 횟수를 다 썼습니다. 내일 다시 시도해 주세요.', provider_error: '경로 자료를 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  let planSeq = 0, lastPlan = null;
+  function markActive() { document.querySelectorAll('.route').forEach((n) => n.classList.toggle('active', n.dataset.id === activeRoute)); }
+
+  function render(plan) {
+    const host = $('routes'); host.innerHTML = '';
+    const sameDay = kstInput(plan.nowMs).slice(0, 10) === kstInput(plan.targetMs).slice(0, 10);
+    const hour = Number(kstInput(plan.targetMs).slice(11, 13)), night = hour >= 23 || hour < 5;
+    for (const r of plan.routes) {
+      const card = el('article', 'route'); card.dataset.id = r.id;
+      const head = el('header'); head.append(el('h3', '', TYPE[r.type] || r.type), el('span', 'pill ' + r.times.status, STATUS[r.times.status]));
+      const leave = el('div', 'leave'); leave.append(el('span', 'lbl', '권장 출발'), el('strong', '', C.fmtHM(r.times.leaveByMs)));
+      const dl = el('dl');
+      const first = r.legs.find((l) => l.kind !== 'WALK');
+      [['지금 출발하면', C.fmtHM(r.times.arriveIfNowMs) + ' 도착 예상'], ['걸리는 시간', Math.round(r.totalSec / 60) + '분'], ['환승', r.transfers ? r.transfers + '회' : '없음'],
+       ['첫 탑승', first ? [first.from, first.label].filter(Boolean).join(' · ') : '걷기만']].forEach(([k, v]) => dl.append(el('dt', '', k), el('dd', '', v)));
+      const legs = el('p', 'legs', r.legs.map((l) => l.kind === 'WALK' ? '걷기' : (l.kind === 'BUS' ? '버스 ' : '') + l.label).join(' → '));
+      let basis = '근거: 소요시간 추정' + (r.source === 'mock' ? ' · 가상 경로(실제 노선 아님)' : ' · 카카오맵 조회 시점 기준');
+      if (!sameDay || night) basis += ' · 그 시각의 운행·첫차·막차·환승편은 확인되지 않은 계산값';
+      const btn = el('button', 'primary sendBtn', paired ? '키링에 보내기' : '키링을 먼저 연결'); btn.type = 'button'; btn.disabled = !paired;
+      btn.addEventListener('click', async () => {
+        const res = await api.send(C.buildGuide(r, plan.targetMs, Date.now())).catch(() => ({ error: 'net' }));
+        if (res.ok) { activeRoute = r.id; markActive(); $('pairMsg').textContent = '키링에 보냈습니다. 주소와 좌표는 보내지 않았습니다.'; ringTick(); }
+        else if (res.error === 'not_paired') setPaired(false, '키링 연결이 끊겼습니다. 숫자를 다시 넣어 주세요.');
+        else $('pairMsg').textContent = '보내지 못했습니다. 다시 시도해 주세요.';
+      });
+      card.append(head, leave, dl, legs, el('p', 'basis', basis), btn); host.append(card);
+    }
+    markActive();
+  }
+
+  $('trip').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('formMsg'); msg.classList.remove('err');
+    const say = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
+    if (!start.place) return say('출발지를 검색해서 후보 중 하나를 골라 주세요.', true);
+    if (!end.place) return say('도착지를 검색해서 후보 중 하나를 골라 주세요.', true);
+    if (!$('target').value) return say('도착하고 싶은 날짜와 시각을 넣어 주세요.', true);
+    const my = ++planSeq;
+    say('경로 찾는 중…');
+    if (activeRoute) await endGuide('조건이 바뀌어 이전 안내를 지웠습니다.');   // 지난 안내가 남지 않게
+    const body = { start: { lon: start.place.lon, lat: start.place.lat }, end: { lon: end.place.lon, lat: end.place.lat }, target: $('target').value, bufferMin: Number($('buffer').value) };
+    const plan = await api.plan(body).catch(() => ({ error: 'provider_error' }));
+    if (my !== planSeq) return;                                    // 늦게 온 이전 답은 버린다
+    if (plan.error) { $('routes').innerHTML = ''; lastPlan = null; return say(PLAN_ERR[plan.error] || '입력을 다시 확인해 주세요.', true); }
+    lastPlan = plan; say(`경로 ${plan.routes.length}개 · 지금 출발했을 때 빨리 도착하는 순서`); render(plan);
+  });
+
+  // ── 시작: 서버가 있으면 서버를, 없으면 화면 안 계산(체험판)을 쓴다
+  (async () => {
+    try {
+      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 1500);
+      const h = await (await fetch('api/health', { signal: ctl.signal })).json();
+      if (h.ok) api = remote(h.mode);
+    } catch { /* 체험판 */ }
+    const real = api.mode === 'kakao';
+    $('mode').textContent = real ? '카카오맵 실제 경로' : '가상 경로';
+    $('mode').classList.toggle('real', real);
+    if (api !== local) $('ringNote').textContent = '이 그림은 화면 속 가상 키링이다. 실제 보드를 켜면 보드 화면에 뜬 숫자를 여기에 넣어 그 보드와 연결한다.';
+    draw(['HELLO']);
+    ringTick(); setInterval(ringTick, 2000);
+  })();
+})();
+</script>
