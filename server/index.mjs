@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import '../shared/core.js';
 import { searchPlaces, transitRoutes } from './kakao.mjs';
+import { liveApi } from './live-api.mjs';
 
 try { process.loadEnvFile?.(new URL('../.env', import.meta.url)); } catch { /* .env 가 없으면 가상 경로로 동작 */ }
 
@@ -19,6 +20,13 @@ async function page() {
   const [html, core] = await Promise.all([readFile(new URL('web/app.html', root), 'utf8'), readFile(new URL('shared/core.js', root), 'utf8')]);
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>'
     + html.replace('/*__CORE__*/', () => core) + '</body></html>';
+}
+
+const HEAD = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>';
+// 실시간 도착 화면(04단계). web/live.html 에 shared/live.js 를 끼워 넣어 낸다.
+async function livePage() {
+  const [html, live] = await Promise.all([readFile(new URL('web/live.html', root), 'utf8'), readFile(new URL('shared/live.js', root), 'utf8')]);
+  return HEAD + html.replace('/*__LIVE__*/', () => live) + '</body></html>';
 }
 
 const send = (res, code, body, type = 'application/json; charset=utf-8') => {
@@ -40,6 +48,11 @@ const server = http.createServer(async (req, res) => {
   const txt = url.searchParams.get('fmt') === 'txt';
   try {
     if (req.method === 'GET' && p === '/') return send(res, 200, await page(), 'text/html; charset=utf-8');
+    if (req.method === 'GET' && p === '/live') return send(res, 200, await livePage(), 'text/html; charset=utf-8');
+    if (req.method === 'GET' && p.startsWith('/api/live/')) {
+      const r = await liveApi(url, process.env, now, String(req.headers['x-live-pass'] || ''));
+      return send(res, r.status, r.body);
+    }
     if (req.method === 'GET' && p === '/api/health') return send(res, 200, { ok: true, mode: KAKAO ? 'kakao' : 'mock' });
 
     if (req.method === 'GET' && p === '/api/places') {
@@ -100,6 +113,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`경로 자료: ${KAKAO ? '카카오맵(실제)' : '가상 경로 (KAKAO_REST_API_KEY 없음)'}`);
   console.log(`PC에서 열기      http://localhost:${PORT}`);
+  console.log(`실시간 도착 화면  http://localhost:${PORT}/live   (블루투스 키링 · 04단계)`);
   for (const list of Object.values(networkInterfaces())) for (const n of list || [])
     if (n.family === 'IPv4' && !n.internal) console.log(`폰·키링에서 열기  http://${n.address}:${PORT}   (같은 와이파이)`);
 });
