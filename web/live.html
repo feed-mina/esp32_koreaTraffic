@@ -174,6 +174,31 @@ h3{font-size:.95rem}
   </section>
 </div>
 
+<div class="wrap" style="padding-top:0">
+  <section class="panel" aria-labelledby="h-alert">
+    <h2 id="h-alert">나갈 시간 알림 (텔레그램)</h2>
+    <p class="muted" id="alertInfo">확인 중…</p>
+    <div id="alertForm" hidden class="field">
+      <span class="lbl">요일</span>
+      <div class="chips" id="alertDays">
+        <button type="button" data-days="1,2,3,4,5" aria-pressed="true">평일</button>
+        <button type="button" data-days="0,1,2,3,4,5,6" aria-pressed="false">매일</button>
+        <button type="button" data-days="0,6" aria-pressed="false">주말</button>
+      </div>
+      <div class="two">
+        <div class="field"><label for="alertFrom">살피기 시작</label><input id="alertFrom" type="time" value="07:30"></div>
+        <div class="field"><label for="alertTo">살피기 끝</label><input id="alertTo" type="time" value="08:30"></div>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="alertAdd">지금 구간으로 알림 켜기</button>
+        <button type="button" id="alertTest">시험 보내기</button>
+      </div>
+    </div>
+    <ul class="favs" id="alertList"></ul>
+    <p class="msg" id="alertMsg" role="status"></p>
+  </section>
+</div>
+
 <div class="sheet" id="sheet" hidden>
   <div role="dialog" aria-modal="true" aria-labelledby="h-sheet">
     <header><h2 id="h-sheet">주소 찾기</h2><button type="button" id="sheetClose">닫기</button></header>
@@ -200,10 +225,14 @@ h3{font-size:.95rem}
 
   let raw = [], fetchedAt = 0, view = 0, shownPos = [0, 0, 0], frameState = null, fails = 0;
   let device = null, writer = null, sending = false, wake = null;
+  const API = globalThis.KRT_API || '';      // 안드로이드 앱에서는 인터넷에 올린 창구 주소, 크롬에서는 같은 주소라 비어 있다
+  const NATIVE = globalThis.KeyringNative;   // 안드로이드 앱에서만 있다(app/native.js)
 
   // ── 서버
-  async function api(path) {
-    const res = await fetch('api/live/' + path, { headers: store.pass ? { 'x-live-pass': store.pass } : {} });
+  async function api(path, method = 'GET', data = null) {
+    const headers = store.pass ? { 'x-live-pass': store.pass } : {};
+    if (data) headers['content-type'] = 'application/json';
+    const res = await fetch(API + 'api/live/' + path, { method, headers, body: data ? JSON.stringify(data) : undefined });
     if (res.status === 401) { $('passPanel').hidden = false; throw new Error('need_pass'); }
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || 'error');
@@ -254,7 +283,7 @@ h3{font-size:.95rem}
   const trip = () => store.trip;
   async function pull() {
     const t = trip();
-    if (!t || document.hidden) return;
+    if (!t || (document.hidden && !writer)) return;
     try {
       const q = t.type === 'gbus' ? 'type=gbus&stop=' + encodeURIComponent(t.stop) : 'type=subway&station=' + encodeURIComponent(t.station);
       const r = await api('arrivals?' + q);
@@ -276,7 +305,7 @@ h3{font-size:.95rem}
     // 윗줄 16칸: 도착을 정했으면 「출발>도착」만, 아니면 출발 이름과 걷는 시간을 둔다.
     const dest = L.fit(t.dest || '', 6);
     const title = dest ? L.fit(t.name, 15 - L.cols(dest)) + '>' + dest : t.name;
-    const frame = L.encodeFrame({ title, right: !dest && t.walk > 0 ? '도보' + t.walk + '분' : '', rows, nowSec: Date.now() / 1000 });
+    const frame = L.encodeFrame({ title, right: !dest && t.walk > 0 ? '도보' + t.walk + '분' : '', rows, nowSec: Date.now() / 1000, walk: Number(t.walk) || 0 });
     frameState = L.decodeFrame(frame);
     $('liveRows').replaceChildren(...rows.map((r) => {
       const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
@@ -288,7 +317,7 @@ h3{font-size:.95rem}
     }
     sendFrame(frame);
   }
-  setInterval(pull, 20000); setInterval(() => { if (fetchedAt && !document.hidden) tick(); }, 5000);
+  setInterval(pull, 20000); setInterval(() => { if (fetchedAt && (!document.hidden || writer)) tick(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
 
   // ── 블루투스
@@ -301,9 +330,15 @@ h3{font-size:.95rem}
     finally { sending = false; }
   }
   async function link() {
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_ID);
-    writer = await service.getCharacteristic(WRITE_ID);
+    if (NATIVE) {
+      if (device.linked) await NATIVE.reconnect();
+      device.linked = true;
+      writer = { writeValueWithResponse: (bytes) => NATIVE.write(SERVICE_ID, WRITE_ID, bytes) };
+    } else {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_ID);
+      writer = await service.getCharacteristic(WRITE_ID);
+    }
     bleSay('키링 연결됨', true); $('bleBtn').textContent = '연결 끊기'; $('bleMsg').textContent = '';
     tick();
   }
@@ -312,7 +347,14 @@ h3{font-size:.95rem}
     if (device && !device.userClosed) setTimeout(() => link().catch(() => { $('bleMsg').textContent = '다시 연결하지 못했습니다. 버튼을 눌러 주세요.'; }), 2000);
   }
   $('bleBtn').onclick = async () => {
-    if (writer) { device.userClosed = true; device.gatt.disconnect(); return; }
+    if (writer) { device.userClosed = true; if (NATIVE) { await NATIVE.disconnect().catch(() => {}); dropped(); } else device.gatt.disconnect(); return; }
+    if (NATIVE) {
+      try {
+        device = { userClosed: false, linked: false };
+        bleSay('연결하는 중'); await NATIVE.connect(SERVICE_ID, dropped); await link();
+      } catch { device = null; bleSay('연결 안 됨'); $('bleMsg').textContent = '연결하지 못했습니다. 키링 전원과 폰 블루투스, 근처 기기 권한을 확인해 주세요.'; }
+      return;
+    }
     if (!navigator.bluetooth) { $('bleMsg').textContent = '이 브라우저는 블루투스 연결을 지원하지 않습니다. 안드로이드나 PC의 크롬에서 열어 주세요.'; return; }
     try {
       device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'KRT' }], optionalServices: [SERVICE_ID] });
@@ -321,6 +363,7 @@ h3{font-size:.95rem}
       bleSay('연결하는 중'); await link();
     } catch (e) { if (e.name !== 'NotFoundError') $('bleMsg').textContent = '연결하지 못했습니다. 키링 전원과 폰 블루투스를 확인해 주세요.'; }
   };
+  if (NATIVE) $('wakeBtn').hidden = true;   // 앱은 위쪽 알림으로 살아 있으므로 화면을 켜 둘 필요가 없다
   $('wakeBtn').onclick = async () => {
     try {
       if (wake) { await wake.release(); wake = null; }
@@ -440,13 +483,56 @@ h3{font-size:.95rem}
     }));
   }
 
+  // ── 나갈 시간 알림: 서버가 1분마다 살펴 텔레그램으로 「지금 나가요」를 보낸다(폰 화면·앱이 꺼져 있어도 온다)
+  let alerts = { on: false, plans: [], max: 4, span: 120 };
+  const DAY = ['일', '월', '화', '수', '목', '금', '토'];
+  const dayText = (d) => { const k = d.join(','); return k === '1,2,3,4,5' ? '평일' : k === '0,1,2,3,4,5,6' ? '매일' : k === '0,6' ? '주말' : d.map((x) => DAY[x]).join(''); };
+  const alertSay = (msg, bad) => { $('alertMsg').textContent = msg; $('alertMsg').classList.toggle('err', !!bad); };
+  function renderAlerts() {
+    const r = alerts.ready || {};
+    $('alertForm').hidden = !alerts.on;
+    $('alertInfo').textContent = alerts.on
+      ? `서버가 정한 시간대에 1분마다 도착 정보를 보고, 걸어갈 시간에 맞는 차가 오면 텔레그램으로 한 번 알린다. 구간 ${alerts.max}개, 한 구간에 ${alerts.span}분까지.`
+      : '아직 꺼져 있다. ' + [!r.store && '인터넷(Cloudflare)에 올려야 한다', !r.telegram && '텔레그램 봇 열쇠와 대화방 번호를 넣어야 한다', !r.locked && '암호(LIVE_PASSCODE)를 정해야 한다'].filter(Boolean).join(' · ');
+    $('alertList').replaceChildren(...alerts.plans.map((p) => {
+      const li = document.createElement('li'), b = document.createElement('b'), del = document.createElement('button');
+      b.textContent = `${p.name} · ${dayText(p.days)} ${p.from}~${p.to} · 걸어서 ${p.walk}분` + (p.keys.length ? ' · ' + p.keys.map((k) => k.replace('|', ' ')).join(', ') : '');
+      del.type = 'button'; del.textContent = '끄기';
+      del.onclick = () => saveAlerts(alerts.plans.filter((x) => x.id !== p.id), '알림을 껐습니다.');
+      li.append(b, del); return li;
+    }));
+  }
+  async function loadAlerts() {
+    try { alerts = await api('alert'); renderAlerts(); } catch { $('alertInfo').textContent = '알림 상태를 받지 못했습니다.'; }
+  }
+  async function saveAlerts(plans, done) {
+    try { alerts.plans = (await api('alert', 'PUT', { plans })).plans; renderAlerts(); alertSay(done); }
+    catch (e) { alertSay(e.message === 'bad_plans' ? '시간대를 확인해 주세요. 끝이 시작보다 늦고, 길이는 ' + alerts.span + '분까지입니다.' : '저장하지 못했습니다.', true); }
+  }
+  $('alertDays').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    for (const x of $('alertDays').children) x.setAttribute('aria-pressed', String(x === b));
+  };
+  $('alertAdd').onclick = () => {
+    const t = trip();
+    if (!t) return alertSay('먼저 위에서 출발(타는 곳)을 정해 주세요.', true);
+    if (alerts.plans.length >= alerts.max) return alertSay('알림은 ' + alerts.max + '개까지입니다. 하나를 끄고 다시 해 주세요.', true);
+    const days = $('alertDays').querySelector('[aria-pressed="true"]').dataset.days.split(',').map(Number);
+    const plan = { id: Date.now().toString(36).slice(-8), type: t.type, station: t.station, stop: t.stop, name: t.name, keys: t.keys, walk: Number(t.walk) || 0, lead: 1, days, from: $('alertFrom').value, to: $('alertTo').value };
+    saveAlerts([...alerts.plans, plan], '알림을 켰습니다. 「시험 보내기」로 텔레그램에 오는지 확인해 주세요.');
+  };
+  $('alertTest').onclick = async () => {
+    try { await api('alert/test', 'POST'); alertSay('텔레그램으로 시험 글을 보냈습니다.'); }
+    catch { alertSay('보내지 못했습니다. 봇 열쇠와 대화방 번호, 봇에게 먼저 말을 걸었는지 확인해 주세요.', true); }
+  };
+
   async function boot() {
     try {
-      const h = await (await fetch('api/live/health')).json();
+      const h = await (await fetch(API + 'api/live/health')).json();
       const real = h.real.subway || h.real.gbus;
       $('mode').textContent = real ? '실제 정보' : '가상 정보'; $('mode').classList.toggle('real', real);
     } catch { $('mode').textContent = '서버 없음'; }
-    renderTrip(); pull();
+    renderTrip(); pull(); loadAlerts();
   }
   boot();
 })();

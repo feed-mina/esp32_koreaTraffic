@@ -109,3 +109,26 @@ test('API: 실제 키가 있으면 공급사 주소를 부르고 응답을 줄�
   assert.ok(calls.some(([url, h]) => url.startsWith('https://dapi.kakao.com/') && h.Authorization === 'KakaoAK k'));
   assert.ok(calls.some(([url]) => url.startsWith('http://swopenapi.seoul.go.kr/api/subway/s%20key/json/realtimeStationArrival/0/20/')));
 });
+
+// ── 키링이 스스로 초를 세는 데 쓰는 값
+test('남은 초를 같이 보낸다: T 줄, 걷는 분, 모르는 차는 -1, 키링 규칙(retime)이 폰 규칙과 같다', () => {
+  const raw = [
+    { kind: 'B', key: '7770', name: '7770', etaSec: 420, away: 4, seats: 11 },
+    { kind: 'B', key: '88', name: '88', etaSec: NaN, away: 6, seats: NaN },
+    { kind: 'T', key: 'a', name: '성수행', etaSec: null, away: -1 },
+  ];
+  const rows = L.present(raw, { walk: 5 });
+  assert.deepEqual(rows.map((r) => r.sec), [420, -1, -1]);
+  const frame = L.encodeFrame({ title: '집', rows, nowSec: 1, walk: 5 });
+  assert.ok(frame.includes('\nT|5|420|-1|-1\n'));
+  const back = L.decodeFrame(frame);
+  assert.deepEqual([back.walk, back.secs], [5, [420, -1, -1]]);
+  assert.ok(!L.encodeFrame({ title: '집', rows: rows.slice(1), walk: 5 }).includes('\nT|'));
+  for (const sec of [0, 20, 30, 31, 60, 61, 299, 300, 301, 360, 540, 541, 900]) {
+    for (const walk of [0, 1, 5]) {
+      const p = L.present([{ kind: 'B', key: 'k', name: 'k', etaSec: sec, away: 3 }], { walk })[0];
+      const r = L.retime(sec, walk);
+      assert.deepEqual([r.eta, r.msg], [p.eta, p.msg], `sec ${sec} walk ${walk}`);
+    }
+  }
+});

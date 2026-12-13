@@ -88,13 +88,16 @@
       const steps = r.away === -1 ? 0 : Number.isFinite(r.away) ? r.away : Number.isFinite(min) ? min / 2 : 4;
       const pos = Math.max(0, Math.min(100, Math.round(100 - steps * 25)));
       const extra = Number.isFinite(r.seats) ? r.seats + '석' : r.kind === 'T' ? r.line : '';
-      return { kind: r.kind, name: fit(r.name, 7), eta: fit(eta, 4), pos, status: fit(status, 10), extra: fit(extra, 5), msg: fit(msg, 14), gone: r.away === -1 };
+      // sec: 키링이 스스로 줄여 갈 남은 초. 모르거나 이미 떠난 차는 -1.
+      const sec = r.away !== -1 && Number.isFinite(r.etaSec) ? Math.max(0, Math.round(r.etaSec)) : -1;
+      return { kind: r.kind, key: r.key, name: fit(r.name, 7), eta: fit(eta, 4), pos, status: fit(status, 10), extra: fit(extra, 5), msg: fit(msg, 14), gone: r.away === -1, sec };
     });
   }
 
   // 키링으로 보낼 글. 줄마다 "종류|값|값…", 마지막 줄은 점 하나.
   //   S|왼쪽 제목|오른쪽 글      N|지금 시각(초)      R|이름|남은 시간|B 또는 T|위치 0~100|상태|덧붙임|한마디
-  function encodeFrame({ title = '', right = '', rows = [], nowSec = 0 }) {
+  //   T|걷는 분|첫 줄 남은 초|둘째 줄|셋째 줄   ← 폰 소식이 뜸해도 키링이 스스로 시간을 줄이는 데 쓴다(-1 = 모름)
+  function encodeFrame({ title = '', right = '', rows = [], nowSec = 0, walk = 0 }) {
     // 윗줄은 16칸. 오른쪽 글(최대 8칸)을 먼저 두고 남는 칸에 제목을 넣는다.
     const side = fit(clean(right), 8);
     const out = ['S|' + fit(clean(title), 16 - cols(side) - (side ? 1 : 0)) + '|' + side];
@@ -103,7 +106,15 @@
       const head = ['R', clean(r.name), clean(r.eta), r.kind === 'B' ? 'B' : 'T', String(r.gone ? 100 : r.pos)];
       out.push((i === 0 ? head.concat(clean(r.status), clean(r.extra), clean(r.msg)) : head).join('|'));
     });
+    const secs = rows.slice(0, 3).map((r) => (Number.isFinite(r.sec) ? Math.round(r.sec) : -1));
+    if (secs.some((s) => s >= 0)) out.push(['T', Math.max(0, Math.min(60, Math.round(walk) || 0)), ...secs].join('|'));
     return out.join('\n') + '\n.\n';
+  }
+  // 키링이 남은 초로 다시 만드는 글. 보드 코드(firmware/04_ble_live 의 retime)와 같은 규칙이어야 한다.
+  function retime(sec, walk) {
+    if (sec <= 30) return { eta: '곧', status: '곧 도착', msg: walk > 1 ? '다음 차 타요' : '지금 타요' };
+    const min = Math.ceil(sec / 60), spare = min - walk;
+    return { eta: min + '분', status: null, msg: spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 나가요' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요' };
   }
   // 블루투스는 한 번에 20바이트씩 보낸다. 한글이 중간에서 잘려도 키링이 이어 붙인다.
   function chunks(text, size = 20) {
@@ -113,11 +124,12 @@
   }
   // 키링 코드(firmware/04_ble_live)와 같은 규칙으로 글을 다시 읽는다. 화면 미리보기와 테스트에 쓴다.
   function decodeFrame(text) {
-    const st = { title: '', right: '', nowSec: 0, rows: [] };
+    const st = { title: '', right: '', nowSec: 0, rows: [], walk: 0, secs: [] };
     for (const ln of String(text).split('\n')) {
       const f = ln.split('|');
       if (f[0] === 'S') { st.title = f[1] || ''; st.right = f[2] || ''; }
       else if (f[0] === 'N') st.nowSec = Number(f[1]) || 0;
+      else if (f[0] === 'T') { st.walk = Number(f[1]) || 0; st.secs = f.slice(2, 5).map(Number); }
       else if (f[0] === 'R' && st.rows.length < 3) st.rows.push({ name: f[1] || '', eta: f[2] || '', kind: f[3] === 'B' ? 'B' : 'T', pos: Math.max(0, Math.min(100, Number(f[4]) || 0)), status: f[5] || '', extra: f[6] || '', msg: f[7] || '' });
     }
     return st;
@@ -136,5 +148,5 @@
       : [mk('T', '가상종점행', '가상선', '가상상행', 360, 0, NaN), mk('T', '가상기점행', '가상선', '가상하행', 480, 150, NaN), mk('T', '가상종점행', '가상선', '가상상행', 360, 180, NaN)];
   }
 
-  g.TransitLive = { LINE, cols, fit, clean, stationName, walkMin, normalizeSubway, normalizeGbus, present, encodeFrame, decodeFrame, chunks, mockRows };
+  g.TransitLive = { LINE, cols, fit, clean, stationName, walkMin, normalizeSubway, normalizeGbus, present, encodeFrame, decodeFrame, retime, chunks, mockRows };
 })(globalThis);

@@ -7,6 +7,7 @@ import { networkInterfaces } from 'node:os';
 import '../shared/core.js';
 import { searchPlaces, transitRoutes } from './kakao.mjs';
 import { liveApi } from './live-api.mjs';
+import { alertApi } from './alert.mjs';
 
 try { process.loadEnvFile?.(new URL('../.env', import.meta.url)); } catch { /* .env 가 없으면 가상 경로로 동작 */ }
 
@@ -49,6 +50,8 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && p === '/') return send(res, 200, await page(), 'text/html; charset=utf-8');
     if (req.method === 'GET' && p === '/live') return send(res, 200, await livePage(), 'text/html; charset=utf-8');
+    // 알림은 Cloudflare 에 올렸을 때만 켜진다. PC 서버는 저장소가 없어 「꺼짐」이라고만 답한다.
+    if (p.startsWith('/api/live/alert')) { const r = await alertApi(req.method, p, null, process.env, null, String(req.headers['x-live-pass'] || '')); return send(res, r.status, r.body); }
     if (req.method === 'GET' && p.startsWith('/api/live/')) {
       const r = await liveApi(url, process.env, now, String(req.headers['x-live-pass'] || ''));
       return send(res, r.status, r.body);
