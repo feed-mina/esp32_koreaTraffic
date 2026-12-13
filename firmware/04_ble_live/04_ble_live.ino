@@ -114,7 +114,7 @@ void retime() {
       long minutes = (left + 59) / 60;
       long spare = minutes - walkMin;
       rows[i].eta = String(minutes) + "분";
-      if (i == 0) rows[i].msg = spare < 0 ? "다음 차 타요" : spare <= 1 ? "지금 나가요" : spare <= 4 ? "슬슬 준비해요" : "여유 있어요";
+      if (i == 0) rows[i].msg = spare < 0 ? "다음 차 타요" : spare <= 1 ? "지금 출발" : spare <= 4 ? "슬슬 준비해요" : "여유 있어요";
     }
   }
 }
