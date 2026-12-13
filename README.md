@@ -42,15 +42,79 @@ Arduino IDE · 보드 종류 `ESP32C3 Dev Module` · 라이브러리 `U8g2`.
 3단계는 `secrets.example.h` 를 `secrets.h` 로 복사해 와이파이 이름·비밀번호와 PC 서버 주소를 적는다.
 보드용 코드는 이 저장소를 만든 환경에서 컴파일·실기 시험을 하지 못했다. 화면 핀(SDA=GPIO5, SCL=GPIO6)은 같은 모양 보드의 흔한 값이다.
 
+## 실시간 도착 키링 (0.96인치 화면 · 블루투스)
+
+와이파이·핫스폿 없이 쓴다. 폰이 인터넷에서 도착 정보를 받아 블루투스로 키링에 넘기고, 키링은 버스·전철 그림을 정류장 쪽으로 움직여 보여 준다.
+
+```
+폰 화면(/live) ──인터넷──▶ 서버(/api/live/*) ──▶ 카카오 · 서울 전철 · 경기 버스
+      │
+      └──블루투스──▶ 키링(firmware/04_ble_live)
+```
+
+**PC에서 먼저 보기 (부품·키 없이)**
+
+```bash
+npm start      # http://localhost:8787/live
+```
+
+키가 없으면 가상 정보로 돈다. 「지금 위치로」 또는 「주소 찾기」 → 타는 곳 고르기 → 방향·노선 고르기 → 「지금 구간 저장」.
+
+**보드에 올리기**
+
+- Arduino IDE · 보드 종류 `ESP32 Dev Module` · 툴 → Partition Scheme → `Huge APP` · 라이브러리 `U8g2`
+- `firmware/04_ble_live` 를 올리면 화면에 「폰 연결 대기」가 뜬다. BOOT 단추로 목록 → 가장 빠른 차 → 시계를 바꾼다.
+- 화면이 안 켜지면 코드 위쪽의 화면 줄을 주석 처리된 다른 줄로 바꾼다(보드마다 핀이 다르다).
+
+**인터넷에 올리기 (Cloudflare Workers)**
+
+블루투스 연결은 https 주소에서만 된다(PC의 localhost 는 예외).
+
+```bash
+npx wrangler login
+npx wrangler secret put KAKAO_REST_API_KEY
+npx wrangler secret put REAL_TIME_STATION_ARRIVAL
+npx wrangler secret put GYEONGGI_ARR_INFO_BY
+npx wrangler secret put LIVE_PASSCODE        # 내 주소를 남이 쓰지 못하게 하는 암호
+npx wrangler deploy
+```
+
+키는 명령이 물어볼 때 붙여 넣는다. 파일·코드·채팅에 적지 않는다. 올린 주소를 안드로이드 크롬에서 열고 「블루투스로 연결」 → `KRT-KEYRING`.
+
+| 이름 | 어디서 받나 | 없으면 |
+|---|---|---|
+| `KAKAO_REST_API_KEY` | 카카오 개발자 사이트 (로컬 API) | 주소→좌표, 근처 전철역이 가상 값 |
+| `REAL_TIME_STATION_ARRIVAL` | 서울 열린데이터광장 · 지하철 실시간 도착정보 | 전철 도착이 가상 값 |
+| `GYEONGGI_ARR_INFO_BY` | 공공데이터포털 · 경기도 버스도착정보 조회, 정류소 조회 | 버스 도착·근처 정류장이 가상 값 |
+| `LIVE_PASSCODE` | 내가 정한다 | 주소를 아는 누구나 내 키 한도를 쓴다 |
+
+**되는 것과 안 되는 것**
+
+- 전철은 수도권 실시간 도착 정보, 버스는 경기도 정류장만 된다. 서울 시내버스는 아직 없다.
+- 그림 위치는 「몇 정류장 전」을 4칸으로 나눠 그린 것이다. 차량의 실제 지도 위치가 아니다.
+- 안드로이드·PC 크롬에서만 블루투스가 된다. 아이폰 사파리·크롬은 안 된다.
+- 폰 화면이 꺼지거나 창을 닫으면 보내기가 멈춘다. 키링은 2분 동안 새 정보가 없으면 화면을 비운다.
+- 주소 찾기 창은 카카오(다음) 우편번호 서비스를 폰에서 바로 부른다. 고른 주소 한 줄만 서버로 가서 좌표가 된다. 서버는 저장하지 않는다.
+
+**확인하지 못한 것**
+
+- `firmware/04_ble_live` 는 컴파일·실기 시험을 하지 못했다. 화면 핀(SCL=GPIO4, SDA=GPIO5)과 BOOT 단추(GPIO0)는 같은 모양 보드의 흔한 값이다.
+- 경기 버스 응답의 항목 이름(`routeName`, `predictTime1`, `locationNo1`, `remainSeatCnt1`, `stationId`, `stationName`, `mobileNo`, `distance`)은 공식 문서로 확인하지 못했다. 실제 키로 한 번 불러 보고 다르면 `shared/live.js` 의 `normalizeGbus`, `server/live-api.mjs` 의 정류장 부분을 고친다.
+- 실제 키를 넣은 호출, Cloudflare 배포, 실제 폰의 블루투스 연결은 해 보지 못했다. 가상 정보와 가짜 응답으로만 테스트했다(`npm test`).
+
 ## 구성
 
 ```
 web/app.html        휴대폰 화면 + 가상 키링
+web/live.html       실시간 도착 화면 + 블루투스 보내기
+shared/live.js      도착 정보 정리 · 키링에 보낼 글 만들기
+server/live-api.mjs 실시간 도착 API (PC 서버와 Cloudflare 가 같이 씀)
+worker/index.mjs    Cloudflare Workers 용 입구
 shared/core.js      시간 계산 · 가상 경로 · 키링 연결(웹과 서버가 같이 씀)
 server/index.mjs    웹과 API를 내는 서버
 server/kakao.mjs    카카오맵 호출
 scripts/smoke.mjs   키 점검
-firmware/           보드용 코드 3단계
+firmware/           보드용 코드 4단계
 test/               계산·연결 테스트 (npm test)
 ```
 
@@ -63,6 +127,6 @@ test/               계산·연결 테스트 (npm test)
 
 ## 아직 안 한 것
 
-- 시간표 기준 역산, 실시간 도착 반영 (가이드의 다음 버전)
-- 밖에서 쓰기: 서버를 인터넷에 올리고 https 로 바꾸기, 휴대폰 핫스폿
+- 시간표 기준 역산
+- 서울 시내버스, 아이폰에서 블루투스 쓰기(따로 앱이 필요하다)
 - 배터리와 케이스

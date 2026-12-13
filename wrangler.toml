@@ -1,0 +1,11 @@
+# 실시간 도착 화면을 Cloudflare Workers 에 올리는 설정. 키는 여기 적지 않는다(README 「인터넷에 올리기」).
+name = "krt-keyring"
+main = "worker/index.mjs"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "dist/live"
+binding = "ASSETS"
+
+[build]
+command = "npm run build:live"

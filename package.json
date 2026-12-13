@@ -9,6 +9,7 @@
     "start": "node server/index.mjs",
     "test": "node --test test/*.test.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "build:demo": "node scripts/build-demo.mjs"
+    "build:demo": "node scripts/build-demo.mjs",
+    "build:live": "node scripts/build-live.mjs"
   }
 }

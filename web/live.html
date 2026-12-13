@@ -1,0 +1,453 @@
+<title>실시간 도착 키링</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 배치: 폰 한 손 화면. 맨 위에 키링(실물과 같은 128×64 점 화면), 그 아래 연결 → 출발 → 도착 → 저장. app.html 과 같은 색·모양을 쓴다. */
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --ink:#131a26; --muted:#566074; --line:#d5dbe5;
+  --accent:#0b5fc4; --accent-ink:#ffffff; --accent-soft:#e3eefb;
+  --ok:#17794a; --ok-soft:#e1f3e9; --warn:#96590a; --warn-soft:#fbefd6; --bad:#b3261e; --bad-soft:#fbe6e4;
+  --pcb:#5b3aa6; --pcb-edge:#44287f; --gold:#d9b44a; --oled:#05070b; --px:#dff1ff;
+  --sans:"IBM Plex Sans KR",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e131b; --surface:#171e29; --ink:#e9edf4; --muted:#9aa5b8; --line:#2b3545;
+  --accent:#6aa9ff; --accent-ink:#06162c; --accent-soft:#16263d;
+  --ok:#5fd09a; --ok-soft:#12291f; --warn:#f0bd5e; --warn-soft:#2e2410; --bad:#ff8f86; --bad-soft:#331816;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e131b; --surface:#171e29; --ink:#e9edf4; --muted:#9aa5b8; --line:#2b3545;
+  --accent:#6aa9ff; --accent-ink:#06162c; --accent-soft:#16263d;
+  --ok:#5fd09a; --ok-soft:#12291f; --warn:#f0bd5e; --warn-soft:#2e2410; --bad:#ff8f86; --bad-soft:#331816;
+  color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--sans);word-break:keep-all;overflow-wrap:anywhere}
+.wrap{max-width:560px;margin:0 auto;padding-block:20px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:20px}
+h1,h2,h3,p{margin:0}
+h1{font-size:1.45rem;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:1.05rem;line-height:1.35}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.badge{font-size:.8rem;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--warn-soft);color:var(--warn)}
+.badge.real{background:var(--ok-soft);color:var(--ok)}
+.muted{color:var(--muted);font-size:.9rem}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+
+/* 키링 */
+.ring-area{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.board{position:relative;flex:0 0 auto;width:min(100%,236px);background:var(--pcb);border:2px solid var(--pcb-edge);border-radius:10px;padding:14px 14px 30px}
+.board::before{content:"";position:absolute;left:50%;bottom:-9px;width:44px;height:16px;transform:translateX(-50%);background:#b9c0cc;border:2px solid #7f8794;border-radius:3px}
+.board .pins{position:absolute;inset:8px auto 8px 4px;width:4px;background:repeating-linear-gradient(var(--gold) 0 5px,transparent 5px 11px)}
+.board .pins.r{inset:8px 4px 8px auto}
+.board canvas{display:block;width:100%;aspect-ratio:128/64;background:var(--oled);border:3px solid #1c1f27;border-radius:4px;image-rendering:pixelated}
+.board small{position:absolute;left:0;right:0;bottom:9px;text-align:center;color:#d9cdf5;font:500 .62rem/1 var(--mono);letter-spacing:.08em}
+.ring-side{flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.state{font-weight:600}
+.state.on{color:var(--ok)}
+
+/* 입력 */
+form{display:flex;flex-direction:column;gap:14px}
+label,.lbl{font-size:.86rem;font-weight:600;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>input{flex:1 1 150px;min-width:0}
+input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:600 .95rem/1.2 var(--sans);min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.cands{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cands button{width:100%;text-align:left;font-weight:500;background:var(--bg)}
+.cands span{display:block;color:var(--muted);font-size:.82rem;font-weight:400}
+.picked{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--accent-soft);border-radius:10px;padding:8px 8px 8px 12px}
+.picked b{font-weight:600;min-width:0}
+.picked button{min-height:36px;padding:6px 10px;font-size:.85rem}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+.msg{font-size:.9rem;color:var(--muted);min-height:1.4em}
+.msg.err{color:var(--bad)}
+.board{width:min(100%,280px);background:#1d3f8f;border-color:#162f6c}
+.board small{color:#cfe0ff}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:40px;padding:8px 12px;font-weight:500;background:var(--bg)}
+.chips button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.live{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-variant-numeric:tabular-nums}
+.live li{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;background:var(--bg);border-radius:10px}
+.live b{font-weight:600}
+.favs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.favs li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 8px 8px 12px;border:1px solid var(--line);border-radius:10px}
+.favs li.on{border-color:var(--accent);background:var(--accent-soft)}
+.favs .row button{min-height:36px;padding:6px 10px;font-size:.85rem}
+.sheet{position:fixed;inset:0;z-index:10;background:rgba(10,14,22,.6);display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top,0px)) 12px 12px}
+.sheet>div{flex:1;min-height:0;background:var(--surface);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.sheet header{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
+#postcode{flex:1;min-height:0}
+h3{font-size:.95rem}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>실시간 도착 키링</h1>
+    <span class="badge" id="mode">확인 중</span>
+  </div>
+
+  <section class="panel" id="passPanel" hidden aria-labelledby="h-pass">
+    <h2 id="h-pass">암호</h2>
+    <p class="muted">이 화면을 올린 사람이 정한 암호를 넣는다. 이 폰에만 저장된다.</p>
+    <div class="row">
+      <input id="pass" type="password" autocomplete="off" aria-label="암호">
+      <button type="button" class="primary" id="passBtn">확인</button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-ring">
+    <h2 id="h-ring">1 · 키링 연결</h2>
+    <div class="ring-area">
+      <div class="board" aria-hidden="true">
+        <i class="pins"></i><i class="pins r"></i>
+        <canvas id="oled" width="128" height="64"></canvas>
+        <small>0.96인치 · 128×64</small>
+      </div>
+      <div class="ring-side">
+        <p class="state" id="bleState">연결 안 됨</p>
+        <div class="row">
+          <button type="button" class="primary" id="bleBtn">블루투스로 연결</button>
+          <button type="button" id="viewBtn">화면 바꾸기</button>
+        </div>
+        <button type="button" id="wakeBtn" aria-pressed="false">폰 화면 켜 두기</button>
+        <p class="msg" id="bleMsg" role="status"></p>
+      </div>
+    </div>
+    <p class="muted">이 그림은 키링에 보내는 내용의 미리보기다. 폰 화면이 꺼지거나 이 창을 닫으면 보내기가 멈춘다.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-from">
+    <h2 id="h-from">2 · 출발 (타는 곳)</h2>
+    <div class="row">
+      <button type="button" id="fromAddr">주소 찾기</button>
+      <button type="button" id="fromHere">지금 위치로</button>
+    </div>
+    <p class="msg" id="fromMsg" role="status"></p>
+    <div id="nearBox" hidden class="field">
+      <h3>전철역</h3>
+      <ul class="cands" id="nearSubway"></ul>
+      <h3>버스 정류장 (경기)</h3>
+      <ul class="cands" id="nearBus"></ul>
+    </div>
+    <div id="pickedFrom" class="picked" hidden><b id="pickedName"></b><button type="button" id="fromClear">바꾸기</button></div>
+    <div id="dirBox" hidden class="field">
+      <span class="lbl" id="dirLbl">볼 방향 (안 고르면 전부)</span>
+      <div class="chips" id="dirs"></div>
+      <div class="two">
+        <div class="field">
+          <label for="walk">타는 곳까지 걷는 시간 (분)</label>
+          <input id="walk" type="number" inputmode="numeric" min="0" max="60" value="5">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-to">
+    <h2 id="h-to">3 · 도착 (내리는 곳)</h2>
+    <div class="row">
+      <input id="dest" maxlength="12" placeholder="예: 잠실" aria-label="도착 역이나 정류장 이름">
+      <button type="button" id="toAddr">주소 찾기</button>
+    </div>
+    <div class="chips" id="destCands"></div>
+    <p class="muted">도착 이름은 키링 맨 윗줄에 「출발>도착」으로 뜬다. 방향은 위 2번에서 직접 고른다.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-live">
+    <h2 id="h-live">지금 오는 차</h2>
+    <ul class="live" id="liveRows" aria-live="polite"></ul>
+    <p class="msg" id="liveMsg" role="status">출발을 정하면 여기에 뜬다.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-fav">
+    <h2 id="h-fav">저장한 구간</h2>
+    <div class="row">
+      <input id="favName" maxlength="12" placeholder="이름 (예: 출근)" aria-label="저장할 이름">
+      <button type="button" id="favSave">지금 구간 저장</button>
+    </div>
+    <ul class="favs" id="favs"></ul>
+    <p class="muted">구간은 이 폰의 브라우저에만 저장된다. 서버와 키링에는 주소·좌표를 보내 두지 않는다.</p>
+  </section>
+</div>
+
+<div class="sheet" id="sheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="h-sheet">
+    <header><h2 id="h-sheet">주소 찾기</h2><button type="button" id="sheetClose">닫기</button></header>
+    <div id="postcode"></div>
+  </div>
+</div>
+
+<script>/*__LIVE__*/</script>
+<script>
+(() => {
+  const L = globalThis.TransitLive;
+  const $ = (id) => document.getElementById(id);
+  const SERVICE_ID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', WRITE_ID = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+  const STORE = 'krt-live-v1';
+  const ICON = { B: ['.##########.', '#..........#', '#.##.##.##.#', '#.##.##.##.#', '#..........#', '############', '.##......##.', '.##......##.'],
+                 T: ['..########..', '.#........#.', '#.###..###.#', '#.###..###.#', '#..........#', '############', '.#.##..##.#.', '##........##'] };
+
+  // ── 저장: 이 폰의 브라우저에만 둔다
+  const blank = () => ({ pass: '', trip: null, favs: [] });
+  let store = blank();
+  try { store = { ...blank(), ...(JSON.parse(localStorage.getItem(STORE)) || {}) }; } catch {}
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch {} };
+  // trip = { type:'subway'|'gbus', station, stop, name, walk, keys:[], dest }
+
+  let raw = [], fetchedAt = 0, view = 0, shownPos = [0, 0, 0], frameState = null, fails = 0;
+  let device = null, writer = null, sending = false, wake = null;
+
+  // ── 서버
+  async function api(path) {
+    const res = await fetch('api/live/' + path, { headers: store.pass ? { 'x-live-pass': store.pass } : {} });
+    if (res.status === 401) { $('passPanel').hidden = false; throw new Error('need_pass'); }
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'error');
+    return body;
+  }
+  $('passBtn').onclick = () => { store.pass = $('pass').value; save(); $('passPanel').hidden = true; boot(); };
+
+  // ── 미리보기 화면(키링 코드와 같은 자리에 그린다)
+  const cv = $('oled'), ctx = cv.getContext('2d');
+  const PX = '#bfe6ff';
+  function text(s, x, y, align = 'left', size = 14) {
+    ctx.font = `600 ${size}px "IBM Plex Sans KR","Apple SD Gothic Neo","Noto Sans KR",sans-serif`;
+    ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = PX; ctx.fillText(s, x, y);
+    return ctx.measureText(s).width;
+  }
+  function track(x0, x1, y, pos, kind) {
+    ctx.fillStyle = PX;
+    for (let x = x0; x <= x1; x += 3) ctx.fillRect(x, y, 1, 1);
+    ctx.fillRect(x1, y - 8, 1, 9); ctx.fillRect(x1 - 4, y - 8, 5, 1);
+    const ix = x0 + Math.round((x1 - 6 - 12 - x0) * pos / 100);
+    ctx.fillStyle = '#05070b'; ctx.fillRect(ix - 1, y - 9, 14, 10);
+    ctx.fillStyle = PX;
+    ICON[kind].forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') ctx.fillRect(ix + c, y - 8 + r, 1, 1); }));
+  }
+  function draw() {
+    ctx.fillStyle = '#05070b'; ctx.fillRect(0, 0, 128, 64);
+    const st = frameState;
+    if (!st) { text('출발을 정해 주세요', 0, 36, 'left', 13); return; }
+    st.rows.forEach((r, i) => { shownPos[i] += (r.pos - shownPos[i]) * 0.12; });
+    if (view === 1 && st.rows.length) {
+      const r = st.rows[0];
+      text(r.name, 0, 15, 'left', 16); text(r.eta, 128, 14, 'right');
+      if (r.status) { const w = text(r.status, 3, 32, 'left', 13); ctx.strokeStyle = PX; ctx.lineWidth = 1; ctx.strokeRect(0.5, 19.5, Math.round(w) + 5, 16); }
+      text(r.extra, 128, 32, 'right', 13);
+      track(0, 124, 47, shownPos[0], r.kind);
+      text(r.msg, 0, 62, 'left', 13);
+      return;
+    }
+    text(st.title, 0, 12, 'left', 13); text(st.right, 128, 12, 'right', 13);
+    ctx.fillStyle = PX; for (let x = 0; x < 128; x += 2) ctx.fillRect(x, 15, 1, 1);
+    st.rows.forEach((r, i) => { const y = 30 + 16 * i; text(r.name, 0, y, 'left', 13); track(60, 94, y - 1, shownPos[i], r.kind); text(r.eta, 128, y, 'right', 13); });
+    if (!st.rows.length) text('오는 차 없음', 0, 40, 'left', 13);
+  }
+  $('viewBtn').onclick = () => { view = (view + 1) % 2; };
+  (function loop() { draw(); requestAnimationFrame(loop); })();
+
+  // ── 지금 오는 차: 20초마다 받아 오고, 5초마다 남은 시간을 줄여 키링에 다시 보낸다
+  const trip = () => store.trip;
+  async function pull() {
+    const t = trip();
+    if (!t || document.hidden) return;
+    try {
+      const q = t.type === 'gbus' ? 'type=gbus&stop=' + encodeURIComponent(t.stop) : 'type=subway&station=' + encodeURIComponent(t.station);
+      const r = await api('arrivals?' + q);
+      raw = r.rows.map((row) => ({ ...row, eta0: row.etaSec })); fetchedAt = Date.now(); fails = 0;
+      $('mode').textContent = r.mode === 'real' ? '실제 정보' : '가상 정보'; $('mode').classList.toggle('real', r.mode === 'real');
+      renderDirs(); tick();
+    } catch (e) {
+      if (++fails >= 3) { raw = []; tick(); }
+      $('liveMsg').textContent = e.message === 'need_pass' ? '암호를 넣어 주세요.' : e.message === 'quota' ? '오늘 쓸 수 있는 횟수를 넘었습니다.' : '도착 정보를 받지 못했습니다. 잠시 뒤 다시 받습니다.';
+      $('liveMsg').classList.add('err');
+    }
+  }
+  function tick() {
+    const t = trip();
+    if (!t) { frameState = null; $('liveRows').replaceChildren(); return; }
+    const gone = (Date.now() - fetchedAt) / 1000;
+    const now = raw.map((r) => ({ ...r, etaSec: typeof r.etaSec === 'number' ? Math.max(0, r.etaSec - gone) : r.etaSec }));
+    const rows = L.present(now, { walk: Number(t.walk) || 0, keys: t.keys });
+    // 윗줄 16칸: 도착을 정했으면 「출발>도착」만, 아니면 출발 이름과 걷는 시간을 둔다.
+    const dest = L.fit(t.dest || '', 6);
+    const title = dest ? L.fit(t.name, 15 - L.cols(dest)) + '>' + dest : t.name;
+    const frame = L.encodeFrame({ title, right: !dest && t.walk > 0 ? '도보' + t.walk + '분' : '', rows, nowSec: Date.now() / 1000 });
+    frameState = L.decodeFrame(frame);
+    $('liveRows').replaceChildren(...rows.map((r) => {
+      const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+      b.textContent = r.name; s.textContent = [r.eta, r.status, r.extra].filter(Boolean).join(' · '); li.append(b, s); return li;
+    }));
+    if (fetchedAt) {
+      $('liveMsg').classList.remove('err');
+      $('liveMsg').textContent = rows.length ? new Date(fetchedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' 기준' + (rows[0].msg ? ' · ' + rows[0].msg : '') : '지금 오는 차가 없습니다.';
+    }
+    sendFrame(frame);
+  }
+  setInterval(pull, 20000); setInterval(() => { if (fetchedAt && !document.hidden) tick(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+
+  // ── 블루투스
+  const bleSay = (msg, on) => { $('bleState').textContent = msg; $('bleState').classList.toggle('on', !!on); };
+  async function sendFrame(frame) {
+    if (!writer || sending) return;
+    sending = true;
+    try { for (const c of L.chunks(frame)) await writer.writeValueWithResponse(c); }
+    catch { $('bleMsg').textContent = '보내는 중 끊겼습니다.'; }
+    finally { sending = false; }
+  }
+  async function link() {
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_ID);
+    writer = await service.getCharacteristic(WRITE_ID);
+    bleSay('키링 연결됨', true); $('bleBtn').textContent = '연결 끊기'; $('bleMsg').textContent = '';
+    tick();
+  }
+  function dropped() {
+    writer = null; bleSay('연결 끊김'); $('bleBtn').textContent = '블루투스로 연결';
+    if (device && !device.userClosed) setTimeout(() => link().catch(() => { $('bleMsg').textContent = '다시 연결하지 못했습니다. 버튼을 눌러 주세요.'; }), 2000);
+  }
+  $('bleBtn').onclick = async () => {
+    if (writer) { device.userClosed = true; device.gatt.disconnect(); return; }
+    if (!navigator.bluetooth) { $('bleMsg').textContent = '이 브라우저는 블루투스 연결을 지원하지 않습니다. 안드로이드나 PC의 크롬에서 열어 주세요.'; return; }
+    try {
+      device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'KRT' }], optionalServices: [SERVICE_ID] });
+      device.userClosed = false;
+      device.addEventListener('gattserverdisconnected', dropped);
+      bleSay('연결하는 중'); await link();
+    } catch (e) { if (e.name !== 'NotFoundError') $('bleMsg').textContent = '연결하지 못했습니다. 키링 전원과 폰 블루투스를 확인해 주세요.'; }
+  };
+  $('wakeBtn').onclick = async () => {
+    try {
+      if (wake) { await wake.release(); wake = null; }
+      else wake = await navigator.wakeLock.request('screen');
+    } catch { $('bleMsg').textContent = '이 브라우저에서는 화면 켜 두기를 쓸 수 없습니다.'; }
+    $('wakeBtn').setAttribute('aria-pressed', String(!!wake));
+  };
+
+  // ── 주소 찾기(카카오 우편번호 서비스). 고른 주소 한 줄만 서버에 보내 좌표로 바꾼다.
+  let postcodeReady = null;
+  const loadPostcode = () => postcodeReady ||= new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'; s.onload = ok; s.onerror = no; document.head.append(s);
+  });
+  async function askAddress() {
+    await loadPostcode();
+    return new Promise((done) => {
+      $('sheet').hidden = false; $('postcode').replaceChildren();
+      const close = (v) => { $('sheet').hidden = true; done(v); };
+      $('sheetClose').onclick = () => close(null);
+      new daum.Postcode({ oncomplete: (d) => close(d.roadAddress || d.jibunAddress || d.address), width: '100%', height: '100%' }).embed($('postcode'));
+    });
+  }
+  async function placeFromAddress(msgEl) {
+    let addr;
+    try { addr = await askAddress(); } catch { msgEl.textContent = '주소 찾기 창을 열지 못했습니다.'; return null; }
+    if (!addr) return null;
+    msgEl.textContent = '찾는 중…';
+    const r = await api('geocode?q=' + encodeURIComponent(addr));
+    if (!r.place) { msgEl.textContent = '이 주소의 위치를 찾지 못했습니다.'; return null; }
+    msgEl.textContent = '';
+    return r.place;
+  }
+  const here = () => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok({ lon: p.coords.longitude, lat: p.coords.latitude }), no, { enableHighAccuracy: true, timeout: 10000 }) : no());
+
+  // ── 출발 고르기
+  const item = (title, sub, onPick) => {
+    const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('span');
+    b.type = 'button'; b.textContent = title; s.textContent = sub; b.append(s); b.onclick = onPick; li.append(b); return li;
+  };
+  async function showNear(place) {
+    $('fromMsg').textContent = '가까운 역과 정류장을 찾는 중…';
+    const r = await api('nearby?lon=' + place.lon + '&lat=' + place.lat);
+    $('nearSubway').replaceChildren(...r.subway.map((s) => item(s.station, [s.lines.join(' · '), '걸어서 ' + s.walk + '분'].filter(Boolean).join(' · '),
+      () => setTrip({ type: 'subway', station: s.station, name: s.station, walk: s.walk }))));
+    $('nearBus').replaceChildren(...r.bus.map((s) => item(s.name, [s.no && '정류장 번호 ' + s.no, '걸어서 ' + s.walk + '분'].filter(Boolean).join(' · '),
+      () => setTrip({ type: 'gbus', stop: s.id, name: s.name, walk: s.walk }))));
+    if (!r.subway.length) $('nearSubway').append(item('가까운 전철역이 없습니다', '걸어서 20분 안', () => {}));
+    if (!r.bus.length) $('nearBus').append(item(r.mode.bus === 'error' ? '버스 정류장을 받지 못했습니다' : '가까운 경기 버스 정류장이 없습니다', '걸어서 7분 안', () => {}));
+    $('nearBox').hidden = false; $('fromMsg').textContent = '타는 곳을 골라 주세요.';
+  }
+  const failFrom = (e) => { $('fromMsg').textContent = e && e.message === 'need_pass' ? '암호를 넣어 주세요.' : '찾지 못했습니다. 다시 해 주세요.'; };
+  $('fromAddr').onclick = async () => { try { const p = await placeFromAddress($('fromMsg')); if (p) await showNear(p); } catch (e) { failFrom(e); } };
+  $('fromHere').onclick = async () => {
+    $('fromMsg').textContent = '위치를 확인하는 중…';
+    try { await showNear(await here()); } catch (e) { $('fromMsg').textContent = e && e.message ? '찾지 못했습니다. 다시 해 주세요.' : '위치를 받지 못했습니다. 주소 찾기를 써 주세요.'; }
+  };
+  function setTrip(t) {
+    store.trip = { keys: [], dest: $('dest').value.trim(), ...t }; save();
+    raw = []; fetchedAt = 0; shownPos = [0, 0, 0];
+    renderTrip(); pull();
+  }
+  $('fromClear').onclick = () => { store.trip = null; save(); raw = []; fetchedAt = 0; renderTrip(); tick(); $('liveMsg').textContent = '출발을 정하면 여기에 뜬다.'; };
+  function renderTrip() {
+    const t = trip();
+    $('pickedFrom').hidden = !t; $('dirBox').hidden = !t; $('nearBox').hidden = true; $('fromMsg').textContent = '';
+    $('fromAddr').parentElement.hidden = !!t;
+    if (!t) { $('dirs').replaceChildren(); renderFavs(); return; }
+    $('pickedName').textContent = (t.type === 'gbus' ? '버스 · ' : '전철 · ') + t.name;
+    $('walk').value = t.walk; $('dest').value = t.dest || '';
+    $('dirLbl').textContent = t.type === 'gbus' ? '볼 노선 (안 고르면 전부)' : '볼 방향 (안 고르면 전부)';
+    renderDirs(); renderFavs();
+  }
+  function renderDirs() {
+    const t = trip(); if (!t) return;
+    const seen = new Map();
+    for (const r of raw) if (!seen.has(r.key)) seen.set(r.key, r.kind === 'B' ? r.name : [r.line, r.updn, r.toward].filter(Boolean).join(' · '));
+    for (const k of t.keys) if (!seen.has(k)) seen.set(k, k.replace('|', ' · '));
+    $('dirs').replaceChildren(...[...seen].map(([key, label]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.setAttribute('aria-pressed', String(t.keys.includes(key)));
+      b.onclick = () => { t.keys = t.keys.includes(key) ? t.keys.filter((k) => k !== key) : [...t.keys, key]; save(); renderDirs(); tick(); };
+      return b;
+    }));
+  }
+  $('walk').onchange = () => { const t = trip(); if (t) { t.walk = Math.max(0, Math.min(60, Number($('walk').value) || 0)); save(); tick(); } };
+
+  // ── 도착 이름
+  const setDest = (name) => { $('dest').value = name; const t = trip(); if (t) { t.dest = name; save(); tick(); } };
+  $('dest').onchange = () => setDest($('dest').value.trim());
+  $('toAddr').onclick = async () => {
+    try {
+      const p = await placeFromAddress($('liveMsg')); if (!p) return;
+      const r = await api('nearby?lon=' + p.lon + '&lat=' + p.lat);
+      const names = [...r.subway.map((s) => s.station), ...r.bus.map((s) => s.name)].slice(0, 6);
+      $('destCands').replaceChildren(...names.map((n) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => { setDest(n); $('destCands').replaceChildren(); }; return b; }));
+    } catch {}
+  };
+
+  // ── 저장한 구간
+  $('favSave').onclick = () => {
+    const t = trip(); if (!t) { $('favName').placeholder = '먼저 출발을 정해 주세요'; return; }
+    const name = $('favName').value.trim() || (t.dest ? t.name + '→' + t.dest : t.name);
+    store.favs = [{ id: Date.now().toString(36), name, trip: { ...t, keys: [...t.keys] } }, ...store.favs.filter((f) => f.name !== name)].slice(0, 8);
+    $('favName').value = ''; save(); renderFavs();
+  };
+  function renderFavs() {
+    const cur = JSON.stringify(trip());
+    $('favs').replaceChildren(...store.favs.map((f) => {
+      const li = document.createElement('li'), b = document.createElement('b'), row = document.createElement('div'), use = document.createElement('button'), del = document.createElement('button');
+      li.className = JSON.stringify(f.trip) === cur ? 'on' : '';
+      b.textContent = f.name + ' · ' + (f.trip.dest ? f.trip.name + '→' + f.trip.dest : f.trip.name);
+      row.className = 'row'; use.type = del.type = 'button'; use.textContent = '쓰기'; del.textContent = '지우기';
+      use.onclick = () => setTrip({ ...f.trip, keys: [...f.trip.keys] });
+      del.onclick = () => { store.favs = store.favs.filter((x) => x.id !== f.id); save(); renderFavs(); };
+      row.append(use, del); li.append(b, row); return li;
+    }));
+  }
+
+  async function boot() {
+    try {
+      const h = await (await fetch('api/live/health')).json();
+      const real = h.real.subway || h.real.gbus;
+      $('mode').textContent = real ? '실제 정보' : '가상 정보'; $('mode').classList.toggle('real', real);
+    } catch { $('mode').textContent = '서버 없음'; }
+    renderTrip(); pull();
+  }
+  boot();
+})();
+</script>
